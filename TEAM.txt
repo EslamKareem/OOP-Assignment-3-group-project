@@ -1,0 +1,24 @@
+// File with team details and who did which part of the code
+SECTION:       S05
+
+ZIP_FILE:      CS213_A3_Part1_S33,34_20250814_20250854_20250919_20253019.zip
+
+NAME:         Islam Karim Shawky
+ID:           20250814
+FILES:        
+
+NAME:         Omar Yaser Sherif
+ID:           20250854
+FILES:        
+
+NAME:         Yousef Ahmed Mohamed
+ID:           20250919
+FILES:        
+
+NAME:         Mohammed Kamal Gherbawi
+ID:           20253019
+FILES:        
+
+GITHUB:        https://github.com/EslamKareem/OOP-Assignment-3-group-project.git    
+VIDEO_DESIGN:  https://youtube.com/...
+VIDEO_GUI:     https://youtube.com/...   (leave blank if no GUI)
