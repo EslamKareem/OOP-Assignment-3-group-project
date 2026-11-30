@@ -11,7 +11,7 @@
 - Islam karim (20250814)
 - Omar Yasser (20250854)
 - Mohammed Gherbawi (20253019)
-- Yousef Ahmed (20250919) 
+- Yousef Ahmed (20250919)
 
 ---
 
@@ -24,6 +24,6 @@ please note that this is not a professional work this is an assignment we enjoy 
 you can use whatever we did just a mention will be enough as long as you are a normal user not a company
 ⚠️ if a company please note that:
 you can ask us and mention us if you don't want to mention us you can contact us via email to see our response
-thanks for reading this and have a great day. 🕊️
+thanks for reading this and have a great day.🕊️
 
-the lion doesn't concern himself with skill issue
+well well well
