@@ -1,8 +1,9 @@
 #include "BoardGame_Framework.h"
-#include "FourInARow_Game.h"
-#include "SUS_Game.h"
+#include "NumBoard.h"
 #include "XO_Game.h"
+#include <array>
 #include <iostream>
+#include <memory>
 
 void play_xo() {
   auto ui = std::make_shared<XOConsoleUI>();
@@ -13,23 +14,10 @@ void play_xo() {
   game.run();
 }
 
-void play_sus() {
-  auto ui = std::make_shared<SUSConsoleUI>();
-  auto board = std::make_shared<SUSBoard>();
-  ui->set_board(board.get());
-  auto players = ui->setup_players();
-
-  bgf::GameEngine<char> game(board, players, ui);
-  game.run();
-
-  ui->display_final_scores(*board);
-}
-
-void play_fourinarow() {
-  auto ui = std::make_shared<FourInARowConsoleUI>();
-  auto board = std::make_shared<FourInARowBoard>();
-  ui->set_board(board.get());
-  auto players = ui->setup_players();
+void play_num() {
+  shared_ptr<NumBoard> board = make_shared<NumBoard>();
+  shared_ptr<NumConsoleUI> ui = make_shared<NumConsoleUI>();
+  array<shared_ptr<bgf::Player<char>>, 2> players = ui->setup_players();
 
   bgf::GameEngine<char> game(board, players, ui);
   game.run();
@@ -41,8 +29,7 @@ int main() {
               << "   FCAI Board Games Menu\n"
               << "==============================\n"
               << "1. Classic X-O (3x3)\n"
-              << "2. SUS (3x3)\n"
-              << "3. Four-in-a-Row (6x7)\n"
+              << "2. Numerical Tic-Tac-Toe\n"
               << "0. Exit\n"
               << "Choose a game: ";
 
@@ -61,10 +48,7 @@ int main() {
       play_xo();
       break;
     case 2:
-      play_sus();
-      break;
-    case 3:
-      play_fourinarow();
+      play_num();
       break;
     default:
       std::cout << "Invalid choice. Try again.\n";

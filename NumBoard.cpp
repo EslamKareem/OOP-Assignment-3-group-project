@@ -35,7 +35,7 @@ bool NumBoard::undo_move(const bgf::Move<char>& move){
     int x = move.get_x(), y = move.get_y();
     int val = move.get_symbol() - '0';
 
-    if(in_bounds(x, y) || board[x][y] != blank) return false;
+    if(!in_bounds(x, y) || board[x][y] == blank) return false;
     board[x][y] = blank;
     used[val] = false;
     --n_moves;
@@ -88,7 +88,20 @@ vector<bgf::Move<char>> NumBoard::get_valid_moves(char symbol) const{
     return moves;
 }
 
-
+vector<int> NumBoard::get_available_numbers(char symbol) const{
+    vector<int> nums;
+    if(symbol == 'X'){
+        for (int n = 1; n <= 9; n += 2){
+            if(!used[n]) nums.push_back(n);
+        }
+    }
+    else{
+        for (int n = 2; n <= 8; n += 2){
+            if (!used[n]) nums.push_back(n);
+        }
+    }
+    return nums;
+}
 
 // ==================== NumMinimaxPlayer ====================
 
@@ -133,8 +146,10 @@ int NumMinimaxPlayer::minimax(bgf::Board<char> &b, int depth, int alpha, int bet
     bgf::Player<char> me ("Me" , this->symbol, bgf::PlayerType::AI);
     bgf::Player<char> opp ( "Opponent" , opponent_symbol(), bgf::PlayerType::HUMAN);
 
-    if(b.is_win(me)) return winScore - depth;
-    if(b.is_win(opp)) return -(winScore - depth);
+    bool someoneWon = b.is_win(me);
+    if(someoneWon){
+        return maximizing ? -(winScore - depth) : (winScore - depth);
+    }
     if(b.is_draw(me)) return 0;
     if(depth >= maxDepth) return evaluate(b, this->symbol, opponent_symbol());
 
