@@ -28,11 +28,10 @@ class NumMinimaxPlayer : public bgf::Player<char> {
 private:
     static constexpr int maxDepth = 4;
     static constexpr int winScore = 10000;
-
+   
     char opponent_symbol() const;
-    int evaluate(const bgf::Board<char>& b) const;
+    int evaluate(bgf::Board<char>& b, char me, char opp) const;
     int minimax(bgf::Board<char>& b, int depth, int alpha , int beta , bool maximizing) const;
-
 public:
     NumMinimaxPlayer(string name, char symbol);
     optional<bgf::Move<char>> choose_move() override;
