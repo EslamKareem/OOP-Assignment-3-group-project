@@ -1,6 +1,7 @@
 #include "BoardGame_Framework.h"
-#include "XO_Game.h"
+#include "FourInARow_Game.h"
 #include "SUS_Game.h"
+#include "XO_Game.h"
 #include <iostream>
 
 void play_xo() {
@@ -24,6 +25,16 @@ void play_sus() {
   ui->display_final_scores(*board);
 }
 
+void play_fourinarow() {
+  auto ui = std::make_shared<FourInARowConsoleUI>();
+  auto board = std::make_shared<FourInARowBoard>();
+  ui->set_board(board.get());
+  auto players = ui->setup_players();
+
+  bgf::GameEngine<char> game(board, players, ui);
+  game.run();
+}
+
 int main() {
   while (true) {
     std::cout << "\n==============================\n"
@@ -31,6 +42,7 @@ int main() {
               << "==============================\n"
               << "1. Classic X-O (3x3)\n"
               << "2. SUS (3x3)\n"
+              << "3. Four-in-a-Row (6x7)\n"
               << "0. Exit\n"
               << "Choose a game: ";
 
@@ -50,6 +62,9 @@ int main() {
       break;
     case 2:
       play_sus();
+      break;
+    case 3:
+      play_fourinarow();
       break;
     default:
       std::cout << "Invalid choice. Try again.\n";
