@@ -226,6 +226,7 @@ optional<bgf::Move<char>> FiveConsoleUI::get_human_move(const bgf::Player<char>&
     cout << player.get_name() << " (" << player.get_symbol() << "), enter row and col (0 to 4): ";
 
     while(!(cin >> x >> y) || x < 0 || x > 4 || y < 0 || y > 4){
+        if(cin.eof()) exit(0);
         cin.clear();
         cin.ignore(numeric_limits<streamsize>::max(), '\n');
         cout << "Invalid input or number not available. Try again.\n";
