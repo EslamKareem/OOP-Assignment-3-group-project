@@ -11,7 +11,7 @@ class InfinityBoard : public bgf::Board<char>{
 private:
     static constexpr char blank = ' ';
     static constexpr int size = 3;
-    static constexpr int maxActive = 6;
+    static constexpr int maxActiveMarks = 6;
 
     deque<bgf::Move<char>> active_moves;
     vector<bgf::Move<char>> removed_moves;
@@ -47,6 +47,7 @@ class InfinityConsoleUI : public bgf::ConsoleUI<char>{
 public:
    InfinityConsoleUI();
 
+   shared_ptr<bgf::Player<char>> create_player(const string& label, char symbol);
    array< shared_ptr<bgf::Player<char>>, 2> setup_players() override;
    optional<bgf::Move<char>> get_human_move(const bgf::Player<char>& player) override;
 };

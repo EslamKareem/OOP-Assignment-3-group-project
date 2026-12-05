@@ -165,6 +165,10 @@ optional<bgf::Move<char>> ObsMinimaxPlayer::choose_move() {
     auto copy = boardPtr->clone();
     if (!copy) return nullopt;
 
+    if(auto* oc = dynamic_cast<ObsBoard*>(copy.get())){
+        oc->random_obstacles = false;
+    }
+
     optional<bgf::Move<char>> bestMove;
     int bestValue = -1000000;
 
