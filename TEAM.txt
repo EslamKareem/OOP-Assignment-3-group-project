@@ -1,24 +1,24 @@
 // File with team details and who did which part of the code
-SECTION:       S05
+
+SECTION:       S33,34
 
 ZIP_FILE:      CS213_A3_Part1_S33,34_20250814_20250854_20250919_20253019.zip
 
 NAME:         Islam Karim Shawky
 ID:           20250814
-FILES:        
+FILES:        SUS,Four-in-a-row,group games,main.cpp
 
 NAME:         Omar Yaser Sherif
 ID:           20250854
-FILES:        
+FILES:        5x5 Tic-Tac-Toe,Word Tic-Tac-Toe,group games,main.cpp
 
 NAME:         Yousef Ahmed Mohamed
 ID:           20250919
-FILES:        
+FILES:        Misère Tic-Tac-Toe,Diamond Tic-Tac-Toe,group games,framework
 
 NAME:         Mohammed Kamal Gherbawi
 ID:           20253019
-FILES:        
+FILES:        4x4 Tic-Tac-Toe,Pyramid Tic-Tac-Toe,group games,uml design
 
 GITHUB:        https://github.com/EslamKareem/OOP-Assignment-3-group-project.git    
-VIDEO_DESIGN:  https://youtube.com/...
-VIDEO_GUI:     https://youtube.com/...   (leave blank if no GUI)
+VIDEO_GUI:     Will be added when needed
