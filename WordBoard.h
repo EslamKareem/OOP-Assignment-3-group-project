@@ -12,6 +12,9 @@ private:
     static constexpr int size = 3;
 
     set<string> dictionary;
+    set<string> prefix2;
+    set<string> suffix2;
+    set<string> middle;
 
 public:
     WordBoard();
@@ -23,6 +26,8 @@ public:
 
     unique_ptr<bgf::Board<char>> clone() const override;
     vector<bgf::Move<char>> get_valid_moves(char symbol) const override;
+    vector<bgf::Move<char>> get_letter_moves() const;
+    int count_threats() const;
 };
 
 

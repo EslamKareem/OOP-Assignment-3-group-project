@@ -3,7 +3,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
-#include "game3.h"
+#include "FiveBoard.h"
 using namespace std;
 
 // ==================== FiveBoard ====================

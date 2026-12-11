@@ -5,6 +5,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -28,6 +29,9 @@ WordBoard::WordBoard() : bgf::Board<char>(3, 3, blank) {
                     word[i] = toupper(word[i]);
                 }
                 dictionary.insert(word);
+                prefix2.insert(word.substr(0,2));
+                suffix2.insert(word.substr(1,2));
+                middle.insert(string() + word[0] + word[2]);
             }
         }
         file.close();
@@ -90,6 +94,42 @@ vector<bgf::Move<char>> WordBoard::get_valid_moves(char symbol) const{
     return moves;
 }
 
+vector<bgf::Move<char>> WordBoard::get_letter_moves() const{
+    vector<bgf::Move<char>> moves;
+    for(int i = 0; i < size; ++i){
+        for(int j = 0; j < size; ++j){
+            if(board[i][j] == blank){
+                for(char c = 'A'; c <= 'Z'; ++c){
+                    moves.push_back(bgf::Move<char>(i, j, c));
+                }
+            }
+        }
+    }
+    return moves;
+}
+
+int WordBoard::count_threats() const{
+    int threats = 0;
+    for(int i = 0; i < 8; ++i){
+        char c[3];
+        int blanks = 0, blankPos = -1;
+        for(int j = 0; j < 3; ++j){
+            c[j] = board[lines[i][j][0]][lines[i][j][1]];
+            if(c[j] == blank){ ++blanks; blankPos = j; }
+        }
+
+        if(blanks == 0){
+            if(dictionary.count(string(c, 3))) ++threats;
+        }
+        else if(blanks == 1){
+            if(blankPos == 2 && prefix2.count(string() + c[0] + c[1])) ++threats;
+            if(blankPos == 1 && middle.count(string() + c[0] + c[2])) ++threats;
+            if(blankPos == 0 && suffix2.count(string() + c[1] + c[2])) ++threats;
+        }
+    }
+    return threats;
+}
+
 // ==================== WordMinimaxPlayer ====================
 
 WordMinimaxPlayer::WordMinimaxPlayer(string name, char symbol) : bgf::Player<char>( std::move(name), symbol, bgf::PlayerType::AI) {}
@@ -98,26 +138,10 @@ char WordMinimaxPlayer::opponent_symbol() const{
     return 'Z'; //AI doesn't use symbols to win
 }
 
-int WordMinimaxPlayer::evaluate(bgf::Board<char>& b, char me, char opp) const {
-    int score = 0;
+int WordMinimaxPlayer::evaluate(bgf::Board<char>& b, char, char) const {
     const WordBoard* wb = dynamic_cast<const WordBoard*>(&b);
     if(!wb) return 0;
-
-    vector<bgf::Move<char>> moves = b.get_valid_moves('A');
-
-    for(size_t i = 0; i < moves.size(); ++i){
-        bgf::Move<char> m = moves[i];
-        b.update_board(m);
-
-        //check if this move completes a word
-        bgf::Player<char> temp("", 'A', bgf::PlayerType::AI);
-        if (b.is_win(temp)) {
-            score += 100;
-        }
-
-        b.undo_move(m);
-    }
-    return score;
+    return wb->count_threats();
 }
 
 int WordMinimaxPlayer::minimax(bgf::Board<char> &b, int depth, int alpha, int beta, bool maximizing) const{
@@ -129,11 +153,16 @@ int WordMinimaxPlayer::minimax(bgf::Board<char> &b, int depth, int alpha, int be
         return maximizing ? -(winScore - depth) : (winScore - depth);
     }
     if(b.is_draw(me)) return 0;
-    if(depth >= maxDepth) return evaluate(b, this->symbol, opponent_symbol());
+    if(depth >= maxDepth){
+        int score = evaluate(b, this->symbol, opponent_symbol());
+        return maximizing ? score : -score;
+    }
+
+    WordBoard* wb = dynamic_cast<WordBoard*>(&b);
 
     if(maximizing){
         int best = numeric_limits<int>::min();
-        vector<bgf::Move<char>> moves = b.get_valid_moves('A');
+        vector<bgf::Move<char>> moves = wb ? wb->get_letter_moves() : b.get_valid_moves(this->symbol);
         for(const bgf::Move<char>& m : moves){
             b.update_board(m);
             best = max(best, minimax(b, depth + 1, alpha, beta, false));
@@ -145,7 +174,7 @@ int WordMinimaxPlayer::minimax(bgf::Board<char> &b, int depth, int alpha, int be
     }
     else{
         int best = numeric_limits<int>::max();
-        vector<bgf::Move<char>> moves = b.get_valid_moves('B');
+        vector<bgf::Move<char>> moves = wb ? wb->get_letter_moves(): b.get_valid_moves(this->symbol);
         for(const bgf::Move<char>& m : moves){
             b.update_board(m);
             best = min(best, minimax(b, depth + 1, alpha, beta, true));
@@ -158,17 +187,32 @@ int WordMinimaxPlayer::minimax(bgf::Board<char> &b, int depth, int alpha, int be
 }
 
 optional<bgf::Move<char>> WordMinimaxPlayer::choose_move(){
-    //For simplicity, AI will just pick the first valid word
     const bgf::Board<char>* board = this->get_board_ptr();
     if(!board) return nullopt;
 
     unique_ptr<bgf::Board<char>> sim_board = board->clone();
     if(!sim_board) return nullopt;
 
-    vector<bgf::Move<char>> candidates = sim_board->get_valid_moves(this->symbol);
-    if(candidates.empty()) return nullopt;
+    WordBoard* wb = dynamic_cast<WordBoard*>(sim_board.get());
+    if (!wb) return nullopt;
 
-    return candidates[0];
+    vector<bgf::Move<char>> moves = wb->get_letter_moves();
+    if(moves.empty()) return nullopt;
+
+    int bestScore = numeric_limits<int>::min();
+    bgf::Move<char> bestMove = moves[0];
+
+    for(const bgf::Move<char>& m : moves){
+        wb->update_board(m);
+        int score = minimax(*sim_board, 0, numeric_limits<int>::min(),numeric_limits<int>::max(), false);
+        wb->undo_move(m);
+
+        if (score > bestScore) {
+            bestScore = score;
+            bestMove = m;
+        }
+    }
+    return bestMove;
 }
 
 // ==================== WordConsoleUI ====================
