@@ -1,5 +1,4 @@
 #include "game8.h"
-
 #include <algorithm>
 #include <cctype>
 #include <iostream>

@@ -33,7 +33,7 @@ public:
 
 class WordMinimaxPlayer : public bgf::Player<char> {
 private:
-    static constexpr int maxDepth = 4;
+    static constexpr int maxDepth = 2;
     static constexpr int winScore = 10000;
    
     char opponent_symbol() const;
