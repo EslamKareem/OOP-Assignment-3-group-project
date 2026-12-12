@@ -32,7 +32,7 @@ public:
 
 class ObsMinimaxPlayer : public bgf::Player<char> {
 private:
-    static constexpr int maxDepth = 3;
+    static constexpr int maxDepth = 4;
     static constexpr int winScore = 10000;
 
     char opponent_symbol() const;

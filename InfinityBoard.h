@@ -31,7 +31,7 @@ public:
 
 class InfinityMinimaxPlayer : public bgf::Player<char> {
 private:
-    static constexpr int maxDepth = 5;
+    static constexpr int maxDepth = 4;
     static constexpr int winScore = 10000;
    
     char opponent_symbol() const;
