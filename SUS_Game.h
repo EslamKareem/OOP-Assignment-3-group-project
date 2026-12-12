@@ -28,6 +28,22 @@ public:
   int get_score(char sym) const;
 };
 
+class SUSMinimaxPlayer : public bgf::Player<char> {
+private:
+  static constexpr int maxDepth = 9;
+  static constexpr int inf = 1000000;
+
+  char opponent_symbol() const;
+  int evaluate(bgf::Board<char> &b) const;
+  int minimax(bgf::Board<char> &b, int depth, int alpha, int beta,
+              bool maximizing) const;
+
+public:
+  SUSMinimaxPlayer(std::string name, char symbol);
+
+  std::optional<bgf::Move<char>> choose_move() override;
+};
+
 class SUSConsoleUI : public bgf::ConsoleUI<char> {
 private:
   const SUSBoard *boardPtr = nullptr;

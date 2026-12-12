@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+using namespace std;
 
 class FourInARowBoard : public bgf::Board<char> {
 private:
@@ -20,6 +21,20 @@ public:
 
     std::unique_ptr<bgf::Board<char>> clone() const override;
     std::vector<bgf::Move<char>> get_valid_moves(char symbol) const override;
+};
+
+class FourInARowMinimaxPlayer : public bgf::Player<char> {
+private:
+    static constexpr int maxDepth = 4;
+    static constexpr int winScore = 10000;
+
+    char opponent_symbol() const;
+    int evaluate(bgf::Board<char>& b, char me, char opp) const;
+    int minimax(bgf::Board<char>& b, int depth, int alpha , int beta , bool maximizing) const;
+
+public:
+    FourInARowMinimaxPlayer(string name, char symbol);
+    optional<bgf::Move<char>> choose_move() override;
 };
 
 class FourInARowConsoleUI : public bgf::ConsoleUI<char> {

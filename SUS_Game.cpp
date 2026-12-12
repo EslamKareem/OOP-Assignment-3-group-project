@@ -1,7 +1,7 @@
 #include "SUS_Game.h"
 #include <iostream>
 #include <limits>
-
+#include <algorithm>
 SUSBoard::SUSBoard()
     : bgf::Board<char>(3, 3, BLANK) {
 }
@@ -103,6 +103,84 @@ int SUSBoard::get_score(char symbol) const {
     return 0;
 }
 
+// ==================== SUSMinimaxPlayer ====================
+
+SUSMinimaxPlayer::SUSMinimaxPlayer(std::string name, char symbol)
+    : bgf::Player<char>(std::move(name), symbol, bgf::PlayerType::AI) {}
+
+char SUSMinimaxPlayer::opponent_symbol() const {
+  return (this->symbol == 'S') ? 'U' : 'S';
+}
+
+int SUSMinimaxPlayer::evaluate(bgf::Board<char> &b) const {
+  const SUSBoard *sb = dynamic_cast<const SUSBoard *>(&b);
+  if (!sb) return 0;
+  return sb->get_score(this->symbol) - sb->get_score(opponent_symbol());
+}
+
+int SUSMinimaxPlayer::minimax(bgf::Board<char> &b, int depth, int alpha,
+                              int beta, bool maximizing) const {
+  // After all nine cells are filled the score difference is exact, so
+  // there is nothing left to estimate.
+  if (b.get_n_moves() == 9 || depth >= maxDepth) return evaluate(b);
+
+  const SUSBoard *sb = dynamic_cast<const SUSBoard *>(&b);
+  if (!sb) return evaluate(b);
+
+  if (maximizing) {
+    int best = -inf;
+    std::vector<bgf::Move<char>> moves = sb->get_valid_moves(this->symbol);
+    for (const bgf::Move<char> &m : moves) {
+      b.update_board(m);
+      best = std::max(best, minimax(b, depth + 1, alpha, beta, false));
+      b.undo_move(m);
+      alpha = std::max(alpha, best);
+      if (beta <= alpha) break;
+    }
+    return best;
+  }
+
+  int best = inf;
+  std::vector<bgf::Move<char>> moves = sb->get_valid_moves(opponent_symbol());
+  for (const bgf::Move<char> &m : moves) {
+    b.update_board(m);
+    best = std::min(best, minimax(b, depth + 1, alpha, beta, true));
+    b.undo_move(m);
+    beta = std::min(beta, best);
+    if (beta <= alpha) break;
+  }
+  return best;
+}
+
+std::optional<bgf::Move<char>> SUSMinimaxPlayer::choose_move() {
+  const bgf::Board<char> *board = this->get_board_ptr();
+  if (!board) return std::nullopt;
+
+  std::unique_ptr<bgf::Board<char>> sim = board->clone();
+  if (!sim) return std::nullopt;
+
+  SUSBoard *sb = dynamic_cast<SUSBoard *>(sim.get());
+  if (!sb) return std::nullopt;
+
+  std::vector<bgf::Move<char>> moves = sb->get_valid_moves(this->symbol);
+  if (moves.empty()) return std::nullopt;
+
+  int bestScore = -inf;
+  bgf::Move<char> bestMove = moves[0];
+
+  for (const bgf::Move<char> &m : moves) {
+    sb->update_board(m);
+    int score = minimax(*sim, 1, -inf, inf, false);
+    sb->undo_move(m);
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestMove = m;
+    }
+  }
+  return bestMove;
+}
+
 SUSConsoleUI::SUSConsoleUI() : bgf::ConsoleUI<char>(3) {
 }
 
@@ -112,7 +190,9 @@ std::array<std::shared_ptr<bgf::Player<char>>, 2> SUSConsoleUI::setup_players() 
         std::string name = prompt_player_name(label);
         bgf::PlayerType type = prompt_player_type(label);
 
-        if (type == bgf::PlayerType::RANDOM || type == bgf::PlayerType::AI)
+        if (type == bgf::PlayerType::AI)
+            return std::make_shared<SUSMinimaxPlayer>(name, symbol);
+        if (type == bgf::PlayerType::RANDOM)
             return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
         return std::make_shared<bgf::Player<char>>(name, symbol, bgf::PlayerType::HUMAN);
     };
