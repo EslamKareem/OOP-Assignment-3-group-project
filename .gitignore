@@ -18,3 +18,5 @@ board_games_gui.exe
 # OS
 .DS_Store
 Thumbs.db
+# Agents.md build command
+AGENTS.md
