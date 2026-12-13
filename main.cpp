@@ -169,7 +169,6 @@ int main()
     case 5:
       play_misere();
       break;
-
     case 6:
       play_diamond();
       break;
