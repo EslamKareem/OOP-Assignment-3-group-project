@@ -11,6 +11,7 @@
 #include <thread>
 #include <atomic>
 #include <optional>
+#include <chrono>
 
 #include "BoardGame_Framework.h"
 #include "GUI_Theme.h"
@@ -53,6 +54,27 @@ struct ClickRegion {
     RECT rect;
 };
 
+// Cached back buffer for double-buffered painting (created once, resized as needed)
+struct BackBuffer {
+    HDC dc = nullptr;
+    HBITMAP bmp = nullptr;
+    HBITMAP old = nullptr;
+    int w = 0;
+    int h = 0;
+    static void ensure(BackBuffer& b, HDC refDC, int w, int h) {
+        if (b.dc && b.w == w && b.h == h) return;
+        if (b.dc) { SelectObject(b.dc, b.old); DeleteObject(b.bmp); DeleteDC(b.dc); }
+        b.dc = CreateCompatibleDC(refDC);
+        b.bmp = CreateCompatibleBitmap(refDC, w, h);
+        b.old = (HBITMAP)SelectObject(b.dc, b.bmp);
+        b.w = w; b.h = h;
+    }
+    static void release(BackBuffer& b) {
+        if (b.dc) { SelectObject(b.dc, b.old); DeleteObject(b.bmp); DeleteDC(b.dc); }
+        b.dc = nullptr; b.bmp = nullptr; b.old = nullptr; b.w = 0; b.h = 0;
+    }
+};
+
 struct AppState {
     HINSTANCE hinst = nullptr;
     HWND hwnd = nullptr;
@@ -65,6 +87,9 @@ struct AppState {
     std::array<std::shared_ptr<bgf::Player<char>>, 2> players{ nullptr, nullptr };
     std::shared_ptr<GameDescriptor> curDesc;
     BoardView boardView;
+
+    CachedGDI gdi;
+    BackBuffer bb;
 
     HFONT fontTitle = nullptr;
     HFONT fontBig = nullptr;
@@ -88,10 +113,43 @@ struct AppState {
     std::atomic<bool> aiReady{false};
     std::optional<bgf::Move<char>> aiPendingMove;
     std::thread aiThread;
+
+    // Debug counter for paint ms
+    bool showPaintMs = false;
+    double lastPaintMs = 0.0;
+
+    // Dirty rect for partial invalidation
+    RECT dirtyRect{};
+    bool dirtyPending = false;
 };
 
 static AppState* GetState(HWND hwnd) {
     return reinterpret_cast<AppState*>(GetWindowLongPtrA(hwnd, GWLP_USERDATA));
+}
+
+static void invalidateRect(HWND hwnd, const RECT* r) {
+    AppState* s = GetState(hwnd);
+    if (!s) return;
+    if (!r) {
+        s->dirtyPending = true;
+        return;
+    }
+    if (!s->dirtyPending) {
+        s->dirtyRect = *r;
+        s->dirtyPending = true;
+    } else {
+        s->dirtyRect.left = std::min(s->dirtyRect.left, r->left);
+        s->dirtyRect.top  = std::min(s->dirtyRect.top,  r->top);
+        s->dirtyRect.right = std::max(s->dirtyRect.right, r->right);
+        s->dirtyRect.bottom = std::max(s->dirtyRect.bottom, r->bottom);
+    }
+    InvalidateRect(hwnd, r, FALSE);
+}
+
+static void invalidateWhole(HWND hwnd) {
+    AppState* s = GetState(hwnd);
+    if (s) { s->dirtyPending = true; }
+    InvalidateRect(hwnd, nullptr, FALSE);
 }
 
 static void BuildGameList(AppState* s) {
@@ -116,16 +174,16 @@ static bgf::PlayerType ToPlayerType(int t) {
 }
 
 static void CreateFonts(AppState* s) {
-    s->fontTitle = CreateFontW(gui::FONT_TITLE, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+    s->fontTitle = CreateFontW(-gui::FONT_TITLE, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
         DEFAULT_PITCH | FF_SWISS, gui::FONT_FACE);
-    s->fontBig = CreateFontW(gui::FONT_BIG, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+    s->fontBig = CreateFontW(-gui::FONT_BIG, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
         DEFAULT_PITCH | FF_SWISS, gui::FONT_FACE);
-    s->fontNormal = CreateFontW(gui::FONT_NORMAL, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+    s->fontNormal = CreateFontW(-gui::FONT_NORMAL, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
         DEFAULT_PITCH | FF_SWISS, gui::FONT_FACE);
-    s->fontSmall = CreateFontW(gui::FONT_SMALL, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+    s->fontSmall = CreateFontW(-gui::FONT_SMALL, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
         DEFAULT_PITCH | FF_SWISS, gui::FONT_FACE);
 }
@@ -155,25 +213,21 @@ static void ToWide(std::wstring& w, const std::string& a) {
     MultiByteToWideChar(CP_UTF8, 0, a.c_str(), (int)a.size(), &w[0], n);
 }
 
-static void DrawButton(HDC mem, const RECT& r, const std::wstring& label, HFONT f, bool hover) {
-    HBRUSH b = CreateSolidBrush(hover ? gui::C_HOVER : gui::C_PANEL);
-    FillRect(mem, &r, b);
-    DeleteObject(b);
-    HPEN p = CreatePen(PS_SOLID, 1, hover ? gui::C_HOVER : gui::C_BORDER);
-    HPEN op = (HPEN)SelectObject(mem, p);
+static void DrawButton(AppState* s, HDC mem, const RECT& r, const std::wstring& label, HFONT f, bool hover) {
+    FillRect(mem, &r, hover ? s->gdi.brushCellHover : s->gdi.brushPanel);
+    HPEN p = (HPEN)SelectObject(mem, hover ? s->gdi.penHover : s->gdi.penBorder);
     SelectObject(mem, GetStockObject(NULL_BRUSH));
     RoundRect(mem, r.left, r.top, r.right, r.bottom, 8, 8);
-    SelectObject(mem, op);
-    DeleteObject(p);
-    RECT t = r;
+    SelectObject(mem, p);
     HFONT of = (HFONT)SelectObject(mem, f);
     SetBkMode(mem, TRANSPARENT);
     SetTextColor(mem, gui::C_TEXT);
-    DrawTextW(mem, label.c_str(), (int)label.size(), &t, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    RECT rCopy = r;
+    DrawTextW(mem, label.c_str(), (int)label.size(), &rCopy, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     SelectObject(mem, of);
 }
 
-static void DrawMiniGlyph(HDC mem, RECT r, const GameDescriptor& d) {
+static void DrawMiniGlyph(AppState* s, HDC mem, RECT r, const GameDescriptor& d) {
     int cols = d.columns(), rows = d.rows();
     int cell = std::min((r.right - r.left) / std::max(cols,1), (r.bottom - r.top) / std::max(rows,1));
     if (cell < 2) cell = 2;
@@ -186,15 +240,11 @@ static void DrawMiniGlyph(HDC mem, RECT r, const GameDescriptor& d) {
             RECT cellRect{ ox + cc*cell, oy + rr*cell, ox + cc*cell + cell, oy + rr*cell + cell };
             bool playable = cells.empty();
             for (auto& p : cells) if (p.first==rr && p.second==cc) playable = true;
-            HBRUSH cb = CreateSolidBrush(playable ? gui::C_CELL : gui::C_INVALID);
-            FillRect(mem, &cellRect, cb);
-            DeleteObject(cb);
-            HPEN cp = CreatePen(PS_SOLID, 1, gui::C_BORDER);
-            HPEN ocp = (HPEN)SelectObject(mem, cp);
+            FillRect(mem, &cellRect, playable ? s->gdi.brushCell : s->gdi.brushInvalid);
+            HPEN cp = (HPEN)SelectObject(mem, s->gdi.penCellBorder);
             SelectObject(mem, GetStockObject(NULL_BRUSH));
             Rectangle(mem, cellRect.left, cellRect.top, cellRect.right, cellRect.bottom);
-            SelectObject(mem, ocp);
-            DeleteObject(cp);
+            SelectObject(mem, cp);
         }
     }
 }
@@ -229,21 +279,15 @@ static void DrawHome(AppState* s, HDC mem, const RECT& win) {
         RECT card{ x, y - lift, x + cardW, y + cardH - lift };
         // shadow
         RECT sh{ card.left + 3, card.top + 3, card.right + 3, card.bottom + 3 };
-        HBRUSH sb = CreateSolidBrush(gui::C_CELL_SHADOW);
-        FillRect(mem, &sh, sb);
-        DeleteObject(sb);
-        HBRUSH cb = CreateSolidBrush(gui::C_PANEL);
-        FillRect(mem, &card, cb);
-        DeleteObject(cb);
-        HPEN p = CreatePen(PS_SOLID, 1, hover ? gui::C_HOVER : gui::C_BORDER);
-        HPEN op = (HPEN)SelectObject(mem, p);
+        FillRect(mem, &sh, s->gdi.brushCellShadow);
+        FillRect(mem, &card, s->gdi.brushPanel);
+        HPEN p = (HPEN)SelectObject(mem, hover ? s->gdi.penHover : s->gdi.penBorder);
         SelectObject(mem, GetStockObject(NULL_BRUSH));
         RoundRect(mem, card.left, card.top, card.right, card.bottom, 10, 10);
-        SelectObject(mem, op);
-        DeleteObject(p);
+        SelectObject(mem, p);
 
         RECT glyph{ card.left + 14, card.top + 14, card.left + 14 + 56, card.top + 14 + 56 };
-        DrawMiniGlyph(mem, glyph, *s->games[i]);
+        DrawMiniGlyph(s, mem, glyph, *s->games[i]);
 
         std::wstring name;
         ToWide(name, s->games[i]->name());
@@ -259,16 +303,12 @@ static void DrawHome(AppState* s, HDC mem, const RECT& win) {
     }
 }
 
-static void DrawTextField(HDC mem, const TextField& f, HFONT font) {
-    HBRUSH b = CreateSolidBrush(gui::C_CELL);
-    FillRect(mem, &f.bounds, b);
-    DeleteObject(b);
-    HPEN p = CreatePen(PS_SOLID, 1, f.focused ? gui::C_HOVER : gui::C_BORDER);
-    HPEN op = (HPEN)SelectObject(mem, p);
+static void DrawTextField(AppState* s, HDC mem, const TextField& f, HFONT font) {
+    FillRect(mem, &f.bounds, s->gdi.brushCell);
+    HPEN p = (HPEN)SelectObject(mem, f.focused ? s->gdi.penHover : s->gdi.penBorder);
     SelectObject(mem, GetStockObject(NULL_BRUSH));
     RoundRect(mem, f.bounds.left, f.bounds.top, f.bounds.right, f.bounds.bottom, 6, 6);
-    SelectObject(mem, op);
-    DeleteObject(p);
+    SelectObject(mem, p);
     std::wstring w;
     ToWide(w, f.text);
     RECT t{ f.bounds.left + 10, f.bounds.top, f.bounds.right - 10, f.bounds.bottom };
@@ -288,7 +328,6 @@ static void DrawTextField(HDC mem, const TextField& f, HFONT font) {
     }
 }
 
-
 static void DrawTypeToggle(HDC mem, const RECT& r, int selected, HFONT font, AppState* s, int baseAction) {
     const wchar_t* labels[3] = { L"Human", L"Random", L"Smart AI" };
     int n = 3;
@@ -296,15 +335,11 @@ static void DrawTypeToggle(HDC mem, const RECT& r, int selected, HFONT font, App
     for (int i = 0; i < n; ++i) {
         RECT b{ r.left + i * (bw + 6), r.top, r.left + i * (bw + 6) + bw, r.bottom };
         bool sel = (selected == i);
-        HBRUSH cb = CreateSolidBrush(sel ? gui::C_GOLD : gui::C_PANEL);
-        FillRect(mem, &b, cb);
-        DeleteObject(cb);
-        HPEN p = CreatePen(PS_SOLID, 1, sel ? gui::C_GOLD : gui::C_BORDER);
-        HPEN op = (HPEN)SelectObject(mem, p);
+        FillRect(mem, &b, sel ? s->gdi.brushCellGold : s->gdi.brushPanel);
+        HPEN p = (HPEN)SelectObject(mem, sel ? s->gdi.penGold : s->gdi.penBorder);
         SelectObject(mem, GetStockObject(NULL_BRUSH));
         RoundRect(mem, b.left, b.top, b.right, b.bottom, 6, 6);
-        SelectObject(mem, op);
-        DeleteObject(p);
+        SelectObject(mem, p);
         HFONT of = (HFONT)SelectObject(mem, font);
         SetBkMode(mem, TRANSPARENT);
         SetTextColor(mem, sel ? gui::C_BACKGROUND : gui::C_TEXT);
@@ -343,7 +378,7 @@ static void DrawSetup(AppState* s, HDC mem, const RECT& win) {
     ToWide(l1, "Player 1");
     DrawTextW2(mem, l1, lbl1, s->fontNormal, gui::C_TEXT, DT_LEFT | DT_SINGLELINE);
     s->p1Field.bounds = { win.left + pad + labelW, y, win.left + pad + labelW + 220, y + fieldH };
-    DrawTextField(mem, s->p1Field, s->fontNormal);
+    DrawTextField(s, mem, s->p1Field, s->fontNormal);
     AddRegion(s, ACT_FOCUS_P1_NAME, s->p1Field.bounds);
     RECT t1{ s->p1Field.bounds.right + 16, y, s->p1Field.bounds.right + 16 + toggleW, y + fieldH };
     DrawTypeToggle(mem, t1, s->setupP1Type, s->fontSmall, s, ACT_TYPE_P1_HUMAN);
@@ -355,7 +390,7 @@ static void DrawSetup(AppState* s, HDC mem, const RECT& win) {
     ToWide(l2, "Player 2");
     DrawTextW2(mem, l2, lbl2, s->fontNormal, gui::C_TEXT, DT_LEFT | DT_SINGLELINE);
     s->p2Field.bounds = { win.left + pad + labelW, y, win.left + pad + labelW + 220, y + fieldH };
-    DrawTextField(mem, s->p2Field, s->fontNormal);
+    DrawTextField(s, mem, s->p2Field, s->fontNormal);
     AddRegion(s, ACT_FOCUS_P2_NAME, s->p2Field.bounds);
     RECT t2{ s->p2Field.bounds.right + 16, y, s->p2Field.bounds.right + 16 + toggleW, y + fieldH };
     DrawTypeToggle(mem, t2, s->setupP2Type, s->fontSmall, s, ACT_TYPE_P2_HUMAN);
@@ -366,25 +401,21 @@ static void DrawSetup(AppState* s, HDC mem, const RECT& win) {
     RECT startB{ win.left + pad, y, win.left + pad + btnW, y + gui::BTN_H };
     std::wstring startL;
     ToWide(startL, "Start");
-    DrawButton(mem, startB, startL, s->fontNormal, false);
+    DrawButton(s, mem, startB, startL, s->fontNormal, false);
     AddRegion(s, ACT_START, startB);
     RECT backB{ startB.right + 16, y, startB.right + 16 + btnW, y + gui::BTN_H };
     std::wstring backL;
     ToWide(backL, "Back");
-    DrawButton(mem, backB, backL, s->fontNormal, false);
+    DrawButton(s, mem, backB, backL, s->fontNormal, false);
     AddRegion(s, ACT_BACK, backB);
 }
 
-static void DrawPlayerCard(HDC mem, const RECT& r, const std::wstring& name, char sym, const std::wstring& type, const std::wstring& extra, HFONT fN, HFONT fS) {
-    HBRUSH b = CreateSolidBrush(gui::C_PANEL);
-    FillRect(mem, &r, b);
-    DeleteObject(b);
-    HPEN p = CreatePen(PS_SOLID, 1, gui::C_BORDER);
-    HPEN op = (HPEN)SelectObject(mem, p);
+static void DrawPlayerCard(AppState* s, HDC mem, const RECT& r, const std::wstring& name, char sym, const std::wstring& type, const std::wstring& extra, HFONT fN, HFONT fS) {
+    FillRect(mem, &r, s->gdi.brushPanel);
+    HPEN p = (HPEN)SelectObject(mem, s->gdi.penBorder);
     SelectObject(mem, GetStockObject(NULL_BRUSH));
     RoundRect(mem, r.left, r.top, r.right, r.bottom, 8, 8);
-    SelectObject(mem, op);
-    DeleteObject(p);
+    SelectObject(mem, p);
     COLORREF pc = (sym == 'X') ? gui::C_PLAYER1 : gui::C_PLAYER2;
     RECT symR{ r.left + 10, r.top + 8, r.left + 40, r.top + 38 };
     HFONT of = (HFONT)SelectObject(mem, fN);
@@ -454,31 +485,27 @@ static void DrawPlay(AppState* s, HDC mem, const RECT& win) {
     RECT restartB{ win.left + pad, by, win.left + pad + btnW, by + btnH };
     std::wstring rl;
     ToWide(rl, "Restart");
-    DrawButton(mem, restartB, rl, s->fontNormal, false);
+    DrawButton(s, mem, restartB, rl, s->fontNormal, false);
     AddRegion(s, ACT_RESTART, restartB);
     RECT backB{ restartB.right + 12, by, restartB.right + 12 + btnW, by + btnH };
     std::wstring bl;
     ToWide(bl, "Back");
-    DrawButton(mem, backB, bl, s->fontNormal, false);
+    DrawButton(s, mem, backB, bl, s->fontNormal, false);
     AddRegion(s, ACT_BACK, backB);
     RECT rulesB{ backB.right + 12, by, backB.right + 12 + btnW, by + btnH };
     std::wstring rul;
     ToWide(rul, "Rules");
-    DrawButton(mem, rulesB, rul, s->fontNormal, false);
+    DrawButton(s, mem, rulesB, rul, s->fontNormal, false);
     AddRegion(s, ACT_RULES, rulesB);
 
     // Game-over banner
     if (s->engine && s->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
         RECT banner{ win.left + pad + 40, win.top + (win.bottom - win.top)/2 - 40, win.right - pad - 40, win.top + (win.bottom - win.top)/2 + 40 };
-        HBRUSH bb = CreateSolidBrush(gui::C_PANEL);
-        FillRect(mem, &banner, bb);
-        DeleteObject(bb);
-        HPEN bp = CreatePen(PS_SOLID, 2, gui::C_GOLD);
-        HPEN obp = (HPEN)SelectObject(mem, bp);
+        FillRect(mem, &banner, s->gdi.brushPanel);
+        HPEN bp = (HPEN)SelectObject(mem, s->gdi.penGold);
         SelectObject(mem, GetStockObject(NULL_BRUSH));
         RoundRect(mem, banner.left, banner.top, banner.right, banner.bottom, 12, 12);
-        SelectObject(mem, obp);
-        DeleteObject(bp);
+        SelectObject(mem, bp);
         std::wstring gm;
         ToWide(gm, s->engine->get_status_message());
         RECT gmR{ banner.left + 16, banner.top, banner.right - 16, banner.bottom };
@@ -498,16 +525,15 @@ static void DrawSettings(AppState* s, HDC mem, const RECT& win) {
     RECT toggleR{ win.left + pad, y, win.left + pad + 260, y + gui::BTN_H };
     std::wstring lbl;
     ToWide(lbl, s->reduceMotion ? "Reduce motion: ON" : "Reduce motion: OFF");
-    DrawButton(mem, toggleR, lbl, s->fontNormal, false);
+    DrawButton(s, mem, toggleR, lbl, s->fontNormal, false);
     AddRegion(s, ACT_TOGGLE_MOTION, toggleR);
     y += gui::BTN_H + 20;
     RECT backB{ win.left + pad, y, win.left + pad + 140, y + gui::BTN_H };
     std::wstring bl;
     ToWide(bl, "Back");
-    DrawButton(mem, backB, bl, s->fontNormal, false);
+    DrawButton(s, mem, backB, bl, s->fontNormal, false);
     AddRegion(s, ACT_BACK, backB);
 }
-
 
 static void humanMoveDone(HWND hwnd) {
     AppState* s = GetState(hwnd);
@@ -532,9 +558,9 @@ static void humanMoveDone(HWND hwnd) {
         s->statusText = "Turn: " + s->engine->get_current_player().get_name() + " (" + std::string(1, s->engine->get_current_player().get_symbol()) + ")";
         return;
     }
-    // Next player is AI: trigger a decision on the AI timer.
     SetTimer(hwnd, AI_TIMER_ID, 40, nullptr);
 }
+
 static void StartGame(HWND hwnd, size_t index) {
     AppState* s = GetState(hwnd);
     if (!s || index >= s->games.size()) return;
@@ -544,8 +570,6 @@ static void StartGame(HWND hwnd, size_t index) {
     auto syms = desc->symbols();
     auto board = desc->makeBoard();
 
-    s->p1Field.text.resize(64);
-    // pull current names from fields (default if empty)
     if (s->p1Field.text.empty()) s->p1Field.text = "Player 1";
     if (s->p2Field.text.empty()) s->p2Field.text = "Player 2";
 
@@ -611,7 +635,7 @@ static void StartGame(HWND hwnd, size_t index) {
                     }
                 }
             }
-            InvalidateRect(hwnd, nullptr, FALSE);
+            invalidateWhole(hwnd);
         },
         [hwnd](int col) {
             AppState* st = GetState(hwnd);
@@ -653,7 +677,7 @@ static void StartGame(HWND hwnd, size_t index) {
                 st->boardView.setAvailableNumbers(st->curDesc->availableNumbers(st->engine->get_board(), st->engine->get_current_player().get_symbol()));
                 if (landedRow >= 0) st->boardView.startDropAnim(col, landedRow, sym);
             }
-            InvalidateRect(hwnd, nullptr, FALSE);
+            invalidateWhole(hwnd);
         },
         [hwnd](int fr, int fc, int tr, int tc) {
             AppState* st = GetState(hwnd);
@@ -683,7 +707,7 @@ static void StartGame(HWND hwnd, size_t index) {
                 st->boardView.setCurrentSymbol(st->engine->get_current_player().get_symbol());
                 st->boardView.setAvailableNumbers(st->curDesc->availableNumbers(st->engine->get_board(), st->engine->get_current_player().get_symbol()));
             }
-            InvalidateRect(hwnd, nullptr, FALSE);
+            invalidateWhole(hwnd);
         },
         [hwnd](int r, int c, char letter) {
             AppState* st = GetState(hwnd);
@@ -712,7 +736,7 @@ static void StartGame(HWND hwnd, size_t index) {
                 st->boardView.setCurrentSymbol(st->engine->get_current_player().get_symbol());
                 st->boardView.setAvailableNumbers(st->curDesc->availableNumbers(st->engine->get_board(), st->engine->get_current_player().get_symbol()));
             }
-            InvalidateRect(hwnd, nullptr, FALSE);
+            invalidateWhole(hwnd);
         },
         [hwnd](int r, int c, int number) {
             AppState* st = GetState(hwnd);
@@ -742,7 +766,7 @@ static void StartGame(HWND hwnd, size_t index) {
                 st->boardView.setCurrentSymbol(st->engine->get_current_player().get_symbol());
                 st->boardView.setAvailableNumbers(st->curDesc->availableNumbers(st->engine->get_board(), st->engine->get_current_player().get_symbol()));
             }
-            InvalidateRect(hwnd, nullptr, FALSE);
+            invalidateWhole(hwnd);
         },
         [hwnd](int r, int c) -> std::vector<std::pair<int,int>> {
             AppState* st = GetState(hwnd);
@@ -766,12 +790,11 @@ static void OnAiTimer(HWND hwnd) {
     if (s->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
         KillTimer(hwnd, AI_TIMER_ID);
         s->aiThinking = false; s->aiReady = false;
-        InvalidateRect(hwnd, nullptr, FALSE);
+        invalidateWhole(hwnd);
         return;
     }
     auto& cur = s->engine->get_current_player();
 
-    // If a Smart AI is thinking on the worker thread, poll for its result.
     if (s->aiThinking) {
         if (s->aiReady.load(std::memory_order_acquire)) {
             KillTimer(hwnd, AI_TIMER_ID);
@@ -799,16 +822,15 @@ static void OnAiTimer(HWND hwnd) {
                 }
             }
         } else {
-            InvalidateRect(hwnd, nullptr, FALSE);
+            invalidateWhole(hwnd);
         }
         return;
     }
 
-    // Not currently thinking: start a decision for the current player.
     if (cur.get_type() == bgf::PlayerType::HUMAN) {
         KillTimer(hwnd, AI_TIMER_ID);
         s->aiThinking = false; s->aiReady = false;
-        return; // wait for human click
+        return;
     }
     if (cur.get_type() == bgf::PlayerType::RANDOM) {
         KillTimer(hwnd, AI_TIMER_ID);
@@ -833,11 +855,10 @@ static void OnAiTimer(HWND hwnd) {
         } else {
             KillTimer(hwnd, AI_TIMER_ID);
         }
-        InvalidateRect(hwnd, nullptr, FALSE);
+        invalidateWhole(hwnd);
         return;
     }
 
-    // Smart AI: compute on a worker thread so the window never freezes.
     s->aiThinking = true;
     s->aiReady = false;
     auto sim = s->engine->get_board().clone();
@@ -849,8 +870,9 @@ static void OnAiTimer(HWND hwnd) {
         aiPlayer->set_board_ptr(&s->engine->get_board());
         s->aiReady.store(true, std::memory_order_release);
     });
-    InvalidateRect(hwnd, nullptr, FALSE);
+    invalidateWhole(hwnd);
 }
+
 static void HandleAction(HWND hwnd, int action) {
     AppState* s = GetState(hwnd);
     if (!s) return;
@@ -860,17 +882,17 @@ static void HandleAction(HWND hwnd, int action) {
         s->screen = Screen::Home;
         SetTimer(hwnd, TICK_TIMER_ID, 16, nullptr);
         s->p1Field.focused = s->p2Field.focused = false;
-        InvalidateRect(hwnd, nullptr, FALSE);
+        invalidateWhole(hwnd);
         break;
     case ACT_SETTINGS:
         s->screen = Screen::Settings;
-        InvalidateRect(hwnd, nullptr, FALSE);
+        invalidateWhole(hwnd);
         break;
     case ACT_START: StartGame(hwnd, s->selectedGame); break;
     case ACT_TOGGLE_MOTION:
         s->reduceMotion = !s->reduceMotion;
         if (s->engine) s->boardView.setReduceMotion(s->reduceMotion);
-        InvalidateRect(hwnd, nullptr, FALSE);
+        invalidateWhole(hwnd);
         break;
     case ACT_RULES:
         if (s->curDesc) {
@@ -880,19 +902,19 @@ static void HandleAction(HWND hwnd, int action) {
             MessageBoxW(hwnd, w.c_str(), L"Rules", MB_OK | MB_ICONINFORMATION);
         }
         break;
-    case ACT_TYPE_P1_HUMAN: s->setupP1Type = 0; InvalidateRect(hwnd, nullptr, FALSE); break;
-    case ACT_TYPE_P1_RANDOM: s->setupP1Type = 1; InvalidateRect(hwnd, nullptr, FALSE); break;
-    case ACT_TYPE_P1_AI: s->setupP1Type = 2; InvalidateRect(hwnd, nullptr, FALSE); break;
-    case ACT_TYPE_P2_HUMAN: s->setupP2Type = 0; InvalidateRect(hwnd, nullptr, FALSE); break;
-    case ACT_TYPE_P2_RANDOM: s->setupP2Type = 1; InvalidateRect(hwnd, nullptr, FALSE); break;
-    case ACT_TYPE_P2_AI: s->setupP2Type = 2; InvalidateRect(hwnd, nullptr, FALSE); break;
+    case ACT_TYPE_P1_HUMAN: s->setupP1Type = 0; invalidateWhole(hwnd); break;
+    case ACT_TYPE_P1_RANDOM: s->setupP1Type = 1; invalidateWhole(hwnd); break;
+    case ACT_TYPE_P1_AI: s->setupP1Type = 2; invalidateWhole(hwnd); break;
+    case ACT_TYPE_P2_HUMAN: s->setupP2Type = 0; invalidateWhole(hwnd); break;
+    case ACT_TYPE_P2_RANDOM: s->setupP2Type = 1; invalidateWhole(hwnd); break;
+    case ACT_TYPE_P2_AI: s->setupP2Type = 2; invalidateWhole(hwnd); break;
     case ACT_FOCUS_P1_NAME:
         s->p1Field.focused = true; s->p2Field.focused = false;
-        InvalidateRect(hwnd, nullptr, FALSE);
+        invalidateWhole(hwnd);
         break;
     case ACT_FOCUS_P2_NAME:
         s->p1Field.focused = false; s->p2Field.focused = true;
-        InvalidateRect(hwnd, nullptr, FALSE);
+        invalidateWhole(hwnd);
         break;
     default:
         if (action >= 1000 && action < 1000 + (int)s->games.size()) {
@@ -901,11 +923,13 @@ static void HandleAction(HWND hwnd, int action) {
             s->p2Field.text = "Player 2";
             s->p1Field.focused = false; s->p2Field.focused = false;
             s->screen = Screen::Setup;
-            InvalidateRect(hwnd, nullptr, FALSE);
+            invalidateWhole(hwnd);
         }
         break;
     }
 }
+
+static BackBuffer s_bb;
 
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
@@ -925,9 +949,21 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         if (wParam == AI_TIMER_ID) OnAiTimer(hwnd);
         else if (wParam == TICK_TIMER_ID) {
             AppState* s = GetState(hwnd);
-            if (s && s->boardView.tick()) InvalidateRect(hwnd, nullptr, FALSE);
+            if (s && s->boardView.animating()) {
+                if (s->boardView.tick()) invalidateWhole(hwnd);
+            } else {
+                KillTimer(hwnd, TICK_TIMER_ID);
+            }
         }
         return 0;
+
+    case WM_KEYDOWN:
+        if (wParam == VK_F3) {
+            AppState* s = GetState(hwnd);
+            if (s) { s->showPaintMs = !s->showPaintMs; invalidateWhole(hwnd); }
+            return 0;
+        }
+        break;
 
     case WM_LBUTTONDOWN: {
         AppState* s = GetState(hwnd);
@@ -960,7 +996,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             }
             if (newHover != s->hoverCard) {
                 s->hoverCard = newHover;
-                InvalidateRect(hwnd, nullptr, FALSE);
+                invalidateWhole(hwnd);
             }
         } else if (s->screen == Screen::Play && s->engine) {
             s->boardView.onMouseMove(x, y);
@@ -977,7 +1013,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         if (!f) break;
         if (wParam == 8) { if (!f->text.empty()) f->text.pop_back(); }
         else if (wParam >= 32 && wParam < 127 && f->text.size() < 60) { f->text.push_back((char)wParam); }
-        InvalidateRect(hwnd, nullptr, FALSE);
+        invalidateWhole(hwnd);
         return 0;
     }
 
@@ -986,37 +1022,55 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         HDC hdc = BeginPaint(hwnd, &ps);
         RECT rc; GetClientRect(hwnd, &rc);
         int cx = rc.right - rc.left, cy = rc.bottom - rc.top;
-        HDC mem = CreateCompatibleDC(hdc);
-        HBITMAP bmp = CreateCompatibleBitmap(hdc, cx, cy);
-        HBITMAP oldBmp = (HBITMAP)SelectObject(mem, bmp);
-        HBRUSH bg = CreateSolidBrush(gui::C_BACKGROUND);
-        FillRect(mem, &rc, bg); DeleteObject(bg);
+
+        BackBuffer::ensure(s_bb, hdc, cx, cy);
+
         AppState* s = GetState(hwnd);
         if (s) {
+            auto t0 = std::chrono::high_resolution_clock::now();
+            FillRect(s_bb.dc, &rc, s->gdi.brushBackground);
             switch (s->screen) {
-            case Screen::Home: DrawHome(s, mem, rc); break;
-            case Screen::Setup: DrawSetup(s, mem, rc); break;
-            case Screen::Play: DrawPlay(s, mem, rc); break;
-            case Screen::Settings: DrawSettings(s, mem, rc); break;
+            case Screen::Home: DrawHome(s, s_bb.dc, rc); break;
+            case Screen::Setup: DrawSetup(s, s_bb.dc, rc); break;
+            case Screen::Play: DrawPlay(s, s_bb.dc, rc); break;
+            case Screen::Settings: DrawSettings(s, s_bb.dc, rc); break;
+            }
+            auto t1 = std::chrono::high_resolution_clock::now();
+            s->lastPaintMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+            if (s->showPaintMs) {
+                wchar_t title[128];
+                swprintf_s(title, L"FCAI Board Games - paint %.2f ms", s->lastPaintMs);
+                SetWindowTextW(hwnd, title);
             }
         }
-        BitBlt(hdc, 0, 0, cx, cy, mem, 0, 0, SRCCOPY);
-        SelectObject(mem, oldBmp);
-        DeleteObject(bmp);
-        DeleteDC(mem);
+
+        BitBlt(hdc, ps.rcPaint.left, ps.rcPaint.top,
+               ps.rcPaint.right - ps.rcPaint.left,
+               ps.rcPaint.bottom - ps.rcPaint.top,
+               s_bb.dc, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
         EndPaint(hwnd, &ps);
         return 0;
     }
 
+    case WM_ERASEBKGND:
+        return 1;
+
     case WM_DESTROY:
         KillTimer(hwnd, AI_TIMER_ID);
+        KillTimer(hwnd, TICK_TIMER_ID);
         AppState* s = GetState(hwnd);
         if (s) DestroyFonts(s);
+        BackBuffer::release(s_bb);
         PostQuitMessage(0);
         return 0;
     }
     return DefWindowProcA(hwnd, msg, wParam, lParam);
 }
+
+static BackBuffer s_bb;
+
+static AppState* g_appState = nullptr;
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     (void)nCmdShow;
@@ -1046,6 +1100,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         TranslateMessage(&msg);
         DispatchMessageA(&msg);
     }
+    BackBuffer::release(s_bb);
     delete s;
     return static_cast<int>(msg.wParam);
 }

@@ -5,8 +5,13 @@
 
 namespace gui {
 
-BoardView::BoardView() {}
-BoardView::~BoardView() {}
+BoardView::BoardView() {
+    gdi_ = new CachedGDI();
+}
+
+BoardView::~BoardView() {
+    delete gdi_;
+}
 
 void BoardView::setBounds(int x, int y, int w, int h) {
     rect_.left = x; rect_.top = y; rect_.right = x + w; rect_.bottom = y + h;
@@ -109,24 +114,22 @@ COLORREF BoardView::cellBg(int r, int c) const {
         return blendColor(gui::C_CELL, gui::C_HOVER, hoverFade_ * 40 / 100);
     return gui::C_CELL;
 }
+
 void BoardView::paint(HDC mem) {
     if (!desc_) return;
-    HBRUSH panelBrush = CreateSolidBrush(gui::C_PANEL);
-    FillRect(mem, &rect_, panelBrush);
-    DeleteObject(panelBrush);
-    HPEN borderPen = CreatePen(PS_SOLID, 1, gui::C_BORDER);
-    HPEN oldPen = (HPEN)SelectObject(mem, borderPen);
+    // Panel background
+    FillRect(mem, &rect_, gdi_->brushPanel);
+    // Border
+    HPEN oldPen = (HPEN)SelectObject(mem, gdi_->penBorder);
     SelectObject(mem, GetStockObject(NULL_BRUSH));
     RoundRect(mem, rect_.left, rect_.top, rect_.right, rect_.bottom, 12, 12);
     SelectObject(mem, oldPen);
-    DeleteObject(borderPen);
 
+    // Shadow
     RECT shadow = rect_;
     shadow.left += 3; shadow.top += 3; shadow.right += 3; shadow.bottom += 3;
-    HBRUSH shadowBrush = CreateSolidBrush(gui::C_CELL_SHADOW);
     SelectObject(mem, GetStockObject(NULL_PEN));
-    FillRect(mem, &shadow, shadowBrush);
-    DeleteObject(shadowBrush);
+    FillRect(mem, &shadow, gdi_->brushCellShadow);
 
     for (int r = 0; r < desc_->rows(); ++r)
         for (int c = 0; c < desc_->columns(); ++c)
@@ -148,16 +151,21 @@ void BoardView::drawCell(HDC mem, int r, int c) const {
     if (dropAnim_.active && c == dropAnim_.col && r == dropAnim_.targetRow)
         return;
     COLORREF bg = cellBg(r, c);
-    HBRUSH bgBrush = CreateSolidBrush(bg);
-    FillRect(mem, &cell, bgBrush);
-    DeleteObject(bgBrush);
+    FillRect(mem, &cell, gdi_->brushCell);   // default, may be overridden below
+    if (bg == gui::C_INVALID) {
+        FillRect(mem, &cell, gdi_->brushInvalid);
+    } else if (bg == gui::C_GOLD) {
+        FillRect(mem, &cell, gdi_->brushCellGold);
+    } else if (bg == gui::C_HOVER) {
+        FillRect(mem, &cell, gdi_->brushCellHover);
+    } else {
+        FillRect(mem, &cell, gdi_->brushCell);
+    }
 
-    HPEN pen = CreatePen(PS_SOLID, gui::CELL_BORDER, gui::C_BORDER);
-    HPEN oldPen = (HPEN)SelectObject(mem, pen);
+    HPEN oldPen = (HPEN)SelectObject(mem, gdi_->penCellBorder);
     SelectObject(mem, GetStockObject(NULL_BRUSH));
     RoundRect(mem, cell.left, cell.top, cell.right, cell.bottom, 6, 6);
     SelectObject(mem, oldPen);
-    DeleteObject(pen);
 
     char sym = matrix_[r][c];
     if (sym != 32) drawMark(mem, r, c, sym, 100);
@@ -184,16 +192,45 @@ void BoardView::drawMark(HDC mem, int r, int c, char sym, int scalePct) const {
         mark.bottom = mark.top + sy;
     }
 
-    HFONT font = CreateFontW(mark.bottom - mark.top, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
-        DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    HFONT oldFont = (HFONT)SelectObject(mem, font);
     SetBkMode(mem, TRANSPARENT);
     SetTextColor(mem, color);
-    wchar_t ch[2] = { (wchar_t)sym, 0 };
-    DrawTextW(mem, ch, 1, &mark, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    SelectObject(mem, oldFont);
-    DeleteObject(font);
+    if (sym == 'X') {
+        drawMarkX(mem, mark);
+    } else if (sym == 'O') {
+        drawMarkO(mem, mark);
+    } else {
+        // Fallback text for other symbols (S, U, digits, letters)
+        HFONT font = gdi_->getFont(mark.bottom - mark.top);
+        HFONT oldFont = (HFONT)SelectObject(mem, font);
+        wchar_t ch[2] = { (wchar_t)sym, 0 };
+        DrawTextW(mem, ch, 1, &mark, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(mem, oldFont);
+    }
+}
+
+void BoardView::drawMarkX(HDC mem, const RECT& m) const {
+    int thick = std::max(2, (int)((m.right - m.left) / 9));
+    LOGBRUSH lb = { BS_SOLID, gui::C_PLAYER1, 0 };
+    HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND, thick, &lb, 0, nullptr);
+    HPEN old = (HPEN)SelectObject(mem, pen);
+    MoveToEx(mem, m.left, m.top, nullptr);
+    LineTo(mem, m.right, m.bottom);
+    MoveToEx(mem, m.right, m.top, nullptr);
+    LineTo(mem, m.left, m.bottom);
+    SelectObject(mem, old);
+    DeleteObject(pen);
+}
+
+void BoardView::drawMarkO(HDC mem, const RECT& m) const {
+    int thick = std::max(2, (int)((m.right - m.left) / 9));
+    LOGBRUSH lb = { BS_SOLID, gui::C_PLAYER2, 0 };
+    HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID, thick, &lb, 0, nullptr);
+    HPEN old = (HPEN)SelectObject(mem, pen);
+    HBRUSH oldB = (HBRUSH)SelectObject(mem, GetStockObject(NULL_BRUSH));
+    Ellipse(mem, m.left, m.top, m.right, m.bottom);
+    SelectObject(mem, oldB);
+    SelectObject(mem, old);
+    DeleteObject(pen);
 }
 
 void BoardView::drawDropMark(HDC mem) const {
@@ -209,16 +246,19 @@ void BoardView::drawDropMark(HDC mem) const {
     };
 
     COLORREF color = (dropAnim_.sym == desc_->symbols()[0]) ? gui::C_PLAYER1 : gui::C_PLAYER2;
-    HFONT font = CreateFontW(mark.bottom - mark.top, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
-        DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    HFONT oldFont = (HFONT)SelectObject(mem, font);
     SetBkMode(mem, TRANSPARENT);
     SetTextColor(mem, color);
-    wchar_t ch[2] = { (wchar_t)dropAnim_.sym, 0 };
-    DrawTextW(mem, ch, 1, &mark, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    SelectObject(mem, oldFont);
-    DeleteObject(font);
+    if (dropAnim_.sym == 'X') {
+        drawMarkX(mem, mark);
+    } else if (dropAnim_.sym == 'O') {
+        drawMarkO(mem, mark);
+    } else {
+        HFONT font = gdi_->getFont(mark.bottom - mark.top);
+        HFONT oldFont = (HFONT)SelectObject(mem, font);
+        wchar_t ch[2] = { (wchar_t)dropAnim_.sym, 0 };
+        DrawTextW(mem, ch, 1, &mark, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(mem, oldFont);
+    }
 }
 
 void BoardView::drawPicker(HDC mem) {
@@ -230,15 +270,11 @@ void BoardView::drawPicker(HDC mem) {
     int y0 = rect_.bottom - stripH;
     if (y0 < rect_.top + boardH_ + 4) y0 = rect_.top + boardH_ + 4;
     RECT strip{ rect_.left, y0, rect_.right, y0 + stripH };
-    HBRUSH b = CreateSolidBrush(gui::C_PANEL);
-    FillRect(mem, &strip, b);
-    DeleteObject(b);
-    HPEN p = CreatePen(PS_SOLID, 1, gui::C_BORDER);
-    HPEN op = (HPEN)SelectObject(mem, p);
+    FillRect(mem, &strip, gdi_->brushPanel);
+    HPEN p = (HPEN)SelectObject(mem, gdi_->penBorder);
     SelectObject(mem, GetStockObject(NULL_BRUSH));
     RoundRect(mem, strip.left, strip.top, strip.right, strip.bottom, 6, 6);
-    SelectObject(mem, op);
-    DeleteObject(p);
+    SelectObject(mem, p);
 
     int count = 0;
     if (mm == MoveMode::LetterPick) count = 26;
@@ -256,26 +292,20 @@ void BoardView::drawPicker(HDC mem) {
         RECT chip{ x0 + i * (cellSize_ + gap), y0 + 6,
                     x0 + i * (cellSize_ + gap) + cellSize_, y0 + 6 + cellSize_ };
         bool highlighted = (mm == MoveMode::NumberPick && pendNum_ == availNums_[i]);
-        HBRUSH cb = CreateSolidBrush(highlighted ? gui::C_GOLD : gui::C_CELL);
+        HBRUSH cb = highlighted ? gdi_->brushCellGold : gdi_->brushCell;
         FillRect(mem, &chip, cb);
-        DeleteObject(cb);
-        HPEN cp = CreatePen(PS_SOLID, 1, gui::C_BORDER);
-        HPEN ocp = (HPEN)SelectObject(mem, cp);
+        HPEN cp = (HPEN)SelectObject(mem, gdi_->penBorder);
         SelectObject(mem, GetStockObject(NULL_BRUSH));
         RoundRect(mem, chip.left, chip.top, chip.right, chip.bottom, 4, 4);
-        SelectObject(mem, ocp);
-        DeleteObject(cp);
+        SelectObject(mem, cp);
 
-        HFONT font = CreateFontW(cellSize_ * 2 / 3, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
-            DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        HFONT font = gdi_->getFont(cellSize_ * 2 / 3);
         HFONT of = (HFONT)SelectObject(mem, font);
         SetBkMode(mem, TRANSPARENT);
         SetTextColor(mem, gui::C_TEXT);
         wchar_t wc[2] = { (wchar_t)ch, 0 };
         DrawTextW(mem, wc, 1, &chip, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         SelectObject(mem, of);
-        DeleteObject(font);
     }
 }
 
@@ -285,7 +315,6 @@ bool BoardView::onLButtonDown(int x, int y) {
     bool hit = hitTest(x, y, r, c);
     MoveMode mm = desc_->moveMode();
 
-    // Number picker: pick a chip first.
     if (mm == MoveMode::NumberPick && inputPhase_ == InputPhase::IDLE) {
         int stripH = cellSize_ + 12;
         int y0 = rect_.bottom - stripH;
@@ -309,7 +338,6 @@ bool BoardView::onLButtonDown(int x, int y) {
         return true;
     }
 
-    // Letter picker: pick cell first.
     if (mm == MoveMode::LetterPick && inputPhase_ == InputPhase::IDLE) {
         if (!hit || !isPlayable(r, c)) return false;
         pendRow_ = r; pendCol_ = c;
@@ -317,7 +345,6 @@ bool BoardView::onLButtonDown(int x, int y) {
         return true;
     }
 
-    // Letter picker second phase: pick a letter chip.
     if (mm == MoveMode::LetterPick && inputPhase_ == InputPhase::PICK_LETTER) {
         int stripH = cellSize_ + 12;
         int y0 = rect_.bottom - stripH;
@@ -340,7 +367,6 @@ bool BoardView::onLButtonDown(int x, int y) {
         return true;
     }
 
-    // Number picker second phase: pick a cell.
     if (mm == MoveMode::NumberPick && inputPhase_ == InputPhase::PICK_CELL) {
         if (!hit || !isPlayable(r, c)) return false;
         if (cb_.onNumberPick) cb_.onNumberPick(r, c, pendNum_);
@@ -348,7 +374,6 @@ bool BoardView::onLButtonDown(int x, int y) {
         return true;
     }
 
-    // Slide: select a piece, then a target.
     if (mm == MoveMode::Slide) {
         if (inputPhase_ == InputPhase::IDLE) {
             if (!hit || !isPlayable(r, c) || !isOwnPiece(r, c)) return false;
@@ -370,14 +395,12 @@ bool BoardView::onLButtonDown(int x, int y) {
         }
     }
 
-    // ColumnClick: click a column.
     if (mm == MoveMode::ColumnClick) {
         if (!hit || !isPlayable(r, c)) return false;
         if (cb_.onColumnClick) cb_.onColumnClick(c);
         return true;
     }
 
-    // SingleCell: click a cell.
     if (mm == MoveMode::SingleCell) {
         if (!hit || !isPlayable(r, c)) return false;
         if (cb_.onCellClick) cb_.onCellClick(r, c);
@@ -437,14 +460,12 @@ COLORREF BoardView::blendColor(COLORREF a, COLORREF b, int pct) const {
 }
 int BoardView::shakeOffsetX() const {
     if (!shakeActive_) return 0;
-    // damped sine: 3 oscillations across shakePct_ 0..100
     double t = shakePct_ / 100.0;
     double amp = (1.0 - t) * cellSize_ * 0.15;
     return (int)(amp * sin(t * 3 * 3.14159265 * 2));
 }
 COLORREF BoardView::flashBorder() const {
     if (!flashActive_) return gui::C_BORDER;
-    // alternate border gold / normal across flashPct_
     return (flashPct_ / 25) % 2 == 0 ? gui::C_GOLD : gui::C_BORDER;
 }
 

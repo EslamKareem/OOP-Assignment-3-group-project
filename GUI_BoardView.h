@@ -1,5 +1,6 @@
 #pragma once
 #include "GUI_GameDescriptor.h"
+#include "GUI_Theme.h"
 #include <windows.h>
 #include <functional>
 #include <vector>
@@ -13,7 +14,6 @@ struct BoardViewCallbacks {
     std::function<void(int fromRow, int fromCol, int toRow, int toCol)> onSlide;
     std::function<void(int row, int col, char letter)> onLetterPick;
     std::function<void(int row, int col, int number)> onNumberPick;
-    // Slide: return legal targets for the selected piece (r,c).
     std::function<std::vector<std::pair<int,int>>(int r, int c)> getLegalTargets;
 };
 
@@ -43,19 +43,14 @@ public:
     void setCurrentSymbol(char sym);
     void setAvailableNumbers(const std::vector<int>& nums);
 
-    // Start a Four-in-a-row drop animation (col, landed row).
     void startDropAnim(int col, int landedRow, char sym);
-    // Invalid-move shake.
     void startShake();
-    // Game-over board flash.
     void startFlash();
 
-    // Paint the board (+ picker overlays) into mem.
     void paint(HDC mem);
 
     bool onLButtonDown(int x, int y);
     void onMouseMove(int x, int y);
-    // ~16 ms tick. Returns true while any animation is running.
     bool tick();
 
     int boardWidth() const { return boardW_; }
@@ -92,7 +87,6 @@ private:
     std::vector<std::pair<int,int>> legalTargets_;
     DropAnim dropAnim_;
 
-    // Animation state (all 0..100 progress).
     int hoverR_ = -1;
     int hoverC_ = -1;
     int hoverFade_ = 100;
@@ -101,6 +95,9 @@ private:
     int shakePct_ = 0;
     bool flashActive_ = false;
     int flashPct_ = 0;
+
+    // Cached GDI objects (owned by theme, not deleted here)
+    CachedGDI* gdi_ = nullptr;
 
     bool cellRect(int r, int c, RECT& out) const;
     bool hitTest(int x, int y, int& r, int& c) const;
@@ -115,6 +112,8 @@ private:
     void drawPanel(HDC mem) const;
     void drawCell(HDC mem, int r, int c) const;
     void drawMark(HDC mem, int r, int c, char sym, int scalePct) const;
+    void drawMarkX(HDC mem, const RECT& m) const;
+    void drawMarkO(HDC mem, const RECT& m) const;
     void drawPicker(HDC mem);
     void drawDropMark(HDC mem) const;
     void finishDrop();
