@@ -9,18 +9,19 @@
 
 namespace gui {
 
-inline constexpr COLORREF C_BACKGROUND  = RGB(0x0B, 0x10, 0x20);
-inline constexpr COLORREF C_PANEL       = RGB(0x15, 0x1B, 0x2E);
-inline constexpr COLORREF C_CELL        = RGB(0x1A, 0x22, 0x36);
-inline constexpr COLORREF C_BORDER      = RGB(0x2B, 0x35, 0x50);
-inline constexpr COLORREF C_HOVER       = RGB(0x7C, 0x5C, 0xFF);
-inline constexpr COLORREF C_GOLD        = RGB(0xF5, 0xC4, 0x51);
-inline constexpr COLORREF C_TEXT        = RGB(0xEA, 0xEA, 0xEA);
-inline constexpr COLORREF C_MUTED       = RGB(0x8B, 0x93, 0xA7);
-inline constexpr COLORREF C_PLAYER1     = RGB(0x3D, 0xDC, 0x97);
-inline constexpr COLORREF C_PLAYER2     = RGB(0xF0, 0x52, 0x3D);
-inline constexpr COLORREF C_CELL_SHADOW = RGB(0x0A, 0x0F, 0x1E);
-inline constexpr COLORREF C_INVALID     = RGB(0x24, 0x2C, 0x44);
+// Dark neon theme: deep navy background with cyan/gold accents
+inline constexpr COLORREF C_BACKGROUND  = RGB(0x0A, 0x0E, 0x1A);   // deep navy
+inline constexpr COLORREF C_PANEL       = RGB(0x12, 0x18, 0x2B);   // panel dark
+inline constexpr COLORREF C_CELL        = RGB(0x1A, 0x22, 0x36);   // cell dark
+inline constexpr COLORREF C_BORDER      = RGB(0x3A, 0x4A, 0x6A);   // muted slate border
+inline constexpr COLORREF C_HOVER       = RGB(0x00, 0xD4, 0xFF);   // bright cyan hover
+inline constexpr COLORREF C_GOLD        = RGB(0xFF, 0xD7, 0x00);   // gold accent
+inline constexpr COLORREF C_TEXT        = RGB(0xE0, 0xE6, 0xED);   // off-white text
+inline constexpr COLORREF C_MUTED       = RGB(0x8B, 0x9A, 0xB0);   // muted blue-gray
+inline constexpr COLORREF C_PLAYER1     = RGB(0x00, 0xD4, 0xFF);   // cyan
+inline constexpr COLORREF C_PLAYER2     = RGB(0xFF, 0x6B, 0x6B);   // coral red
+inline constexpr COLORREF C_CELL_SHADOW = RGB(0x05, 0x08, 0x12);   // near-black shadow
+inline constexpr COLORREF C_INVALID     = RGB(0x1F, 0x26, 0x3A);   // darker invalid cell
 
 inline constexpr wchar_t FONT_FACE[] = L"Segoe UI";
 inline constexpr wchar_t FONT_FACE_FALLBACK[] = L"Arial";

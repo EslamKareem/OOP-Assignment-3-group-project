@@ -470,8 +470,8 @@ static void DrawPlay(AppState* s, HDC mem, const RECT& win) {
         ToWide(ty2, typeStr(s->players[1]->get_type()));
         ToWide(ex1, s->curDesc->sideInfo(s->engine->get_board()));
         ToWide(ex2, s->curDesc->sideInfo(s->engine->get_board()));
-        DrawPlayerCard(mem, c1, n1, s->players[0]->get_symbol(), ty1, ex1, s->fontNormal, s->fontSmall);
-        DrawPlayerCard(mem, c2, n2, s->players[1]->get_symbol(), ty2, ex2, s->fontNormal, s->fontSmall);
+        DrawPlayerCard(s, mem, c1, n1, s->players[0]->get_symbol(), ty1, ex1, s->fontNormal, s->fontSmall);
+        DrawPlayerCard(s, mem, c2, n2, s->players[1]->get_symbol(), ty2, ex2, s->fontNormal, s->fontSmall);
     }
 
     // Board area
@@ -918,6 +918,7 @@ static void HandleAction(HWND hwnd, int action) {
         break;
     default:
         if (action >= 1000 && action < 1000 + (int)s->games.size()) {
+            s->selectedGame = action - 1000;
             s->curDesc = s->games[action - 1000];
             s->p1Field.text = "Player 1";
             s->p2Field.text = "Player 2";
@@ -1067,8 +1068,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     }
     return DefWindowProcA(hwnd, msg, wParam, lParam);
 }
-
-static BackBuffer s_bb;
 
 static AppState* g_appState = nullptr;
 
