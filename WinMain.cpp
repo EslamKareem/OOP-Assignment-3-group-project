@@ -30,6 +30,7 @@ struct AppState {
     size_t selectedGame = 0;
 
     std::unique_ptr<bgf::GameEngine<char>> engine;
+    std::shared_ptr<GameDescriptor> curDesc;
     BoardView boardView;
 
     char p1Name[64] = "Player 1";
@@ -63,6 +64,10 @@ static void BuildGameList(AppState* s) {
     s->games.push_back(std::make_shared<InfinityDescriptor>());
     s->games.push_back(std::make_shared<PyramidDescriptor>());
     s->games.push_back(std::make_shared<DiamondDescriptor>());
+    s->games.push_back(std::make_shared<FourInARowDescriptor>());
+    s->games.push_back(std::make_shared<WordDescriptor>());
+    s->games.push_back(std::make_shared<NumDescriptor>());
+    s->games.push_back(std::make_shared<FourDescriptor>());
 }
 
 static bgf::PlayerType ToPlayerType(int t) {
@@ -76,6 +81,7 @@ static void StartGame(HWND hwnd, size_t index) {
     if (!s || index >= s->games.size()) return;
     s->selectedGame = index;
     auto desc = s->games[index];
+    s->curDesc = desc;
     auto syms = desc->symbols();
     auto board = desc->makeBoard();
 
@@ -92,12 +98,14 @@ static void StartGame(HWND hwnd, size_t index) {
     s->boardView.setBoard(board->get_display_matrix());
     s->boardView.setReduceMotion(s->reduceMotion);
     s->boardView.setCurrentSymbol(s->engine->get_current_player().get_symbol());
+    s->boardView.setAvailableNumbers(desc->availableNumbers(*board, s->engine->get_current_player().get_symbol()));
     s->boardView.setCallbacks(BoardViewCallbacks{
         [hwnd](int r, int c) {
             AppState* st = GetState(hwnd);
             if (!st || !st->engine) return;
             char sym = st->engine->get_current_player().get_symbol();
             if (st->engine->get_current_player().get_type() != bgf::PlayerType::HUMAN) return;
+            auto before = st->engine->get_board().get_display_matrix();
             bgf::Move<char> move(r, c, sym);
             if (!st->engine->submit_move(move)) {
                 st->shakeLeft = 6;
@@ -105,19 +113,150 @@ static void StartGame(HWND hwnd, size_t index) {
                 st->statusText = "Invalid move.";
                 st->statusRed = true;
             } else {
+                auto after = st->engine->get_board().get_display_matrix();
                 st->statusRed = false;
                 st->statusText = "";
-                st->boardView.setBoard(st->engine->get_board().get_display_matrix());
-                st->boardView.setCurrentSymbol(st->engine->get_current_player().get_symbol());
                 if (st->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
                     st->statusText = st->engine->get_status_message();
                 } else if (st->engine->get_current_player().get_type() != bgf::PlayerType::HUMAN) {
                     SetTimer(hwnd, AI_TIMER_ID, 700, nullptr);
                 }
+                st->boardView.setBoard(after);
+                st->boardView.setCurrentSymbol(st->engine->get_current_player().get_symbol());
+                st->boardView.setAvailableNumbers(st->curDesc->availableNumbers(st->engine->get_board(), st->engine->get_current_player().get_symbol()));
+                for (int rr = 0; rr < (int)before.size() && rr < (int)after.size(); ++rr) {
+                    for (int cc = 0; cc < (int)before[rr].size() && cc < (int)after[rr].size(); ++cc) {
+                        if (before[rr][cc] != after[rr][cc] && after[rr][cc] == sym) {
+                            st->boardView.startDropAnim(cc, rr, sym);
+                        }
+                    }
+                }
             }
             InvalidateRect(hwnd, nullptr, FALSE);
         },
-        nullptr, nullptr, nullptr, nullptr
+        [hwnd](int col) {
+            AppState* st = GetState(hwnd);
+            if (!st || !st->engine) return;
+            char sym = st->engine->get_current_player().get_symbol();
+            if (st->engine->get_current_player().get_type() != bgf::PlayerType::HUMAN) return;
+            auto before = st->engine->get_board().get_display_matrix();
+            int rows = st->engine->get_board().get_rows();
+            int landedRow = -1;
+            bgf::Move<char> cmove(0, col, sym);
+            if (!st->engine->submit_move(cmove)) {
+                st->shakeLeft = 6;
+                st->shakeDir = 1;
+                st->statusText = "Invalid move.";
+                st->statusRed = true;
+            } else {
+                auto after = st->engine->get_board().get_display_matrix();
+                st->statusRed = false;
+                st->statusText = "";
+                for (int rr = rows - 1; rr >= 0; --rr) {
+                    if (rr < (int)before.size() && rr < (int)after.size() && col < (int)before[rr].size() && col < (int)after[rr].size() &&
+                        before[rr][col] != after[rr][col] && after[rr][col] == sym) {
+                        landedRow = rr;
+                        break;
+                    }
+                }
+                if (st->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
+                    st->statusText = st->engine->get_status_message();
+                } else if (st->engine->get_current_player().get_type() != bgf::PlayerType::HUMAN) {
+                    SetTimer(hwnd, AI_TIMER_ID, 700, nullptr);
+                }
+                st->boardView.setBoard(after);
+                st->boardView.setCurrentSymbol(st->engine->get_current_player().get_symbol());
+                st->boardView.setAvailableNumbers(st->curDesc->availableNumbers(st->engine->get_board(), st->engine->get_current_player().get_symbol()));
+                if (landedRow >= 0) st->boardView.startDropAnim(col, landedRow, sym);
+            }
+            InvalidateRect(hwnd, nullptr, FALSE);
+        },
+        [hwnd](int fr, int fc, int tr, int tc) {
+            AppState* st = GetState(hwnd);
+            if (!st || !st->engine) return;
+            char sym = st->engine->get_current_player().get_symbol();
+            if (st->engine->get_current_player().get_type() != bgf::PlayerType::HUMAN) return;
+            bgf::Move<char> smove(tr, tc, sym, fr, fc);
+            if (!st->engine->submit_move(smove)) {
+                st->shakeLeft = 6;
+                st->shakeDir = 1;
+                st->statusText = "Invalid move.";
+                st->statusRed = true;
+            } else {
+                st->statusRed = false;
+                st->statusText = "";
+                if (st->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
+                    st->statusText = st->engine->get_status_message();
+                } else if (st->engine->get_current_player().get_type() != bgf::PlayerType::HUMAN) {
+                    SetTimer(hwnd, AI_TIMER_ID, 700, nullptr);
+                }
+                st->boardView.setBoard(st->engine->get_board().get_display_matrix());
+                st->boardView.setCurrentSymbol(st->engine->get_current_player().get_symbol());
+                st->boardView.setAvailableNumbers(st->curDesc->availableNumbers(st->engine->get_board(), st->engine->get_current_player().get_symbol()));
+            }
+            InvalidateRect(hwnd, nullptr, FALSE);
+        },
+        [hwnd](int r, int c, char letter) {
+            AppState* st = GetState(hwnd);
+            if (!st || !st->engine) return;
+            if (st->engine->get_current_player().get_type() != bgf::PlayerType::HUMAN) return;
+            bgf::Move<char> wmove(r, c, letter);
+            if (!st->engine->submit_move(wmove)) {
+                st->shakeLeft = 6;
+                st->shakeDir = 1;
+                st->statusText = "Invalid move.";
+                st->statusRed = true;
+            } else {
+                st->statusRed = false;
+                st->statusText = "";
+                if (st->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
+                    st->statusText = st->engine->get_status_message();
+                } else if (st->engine->get_current_player().get_type() != bgf::PlayerType::HUMAN) {
+                    SetTimer(hwnd, AI_TIMER_ID, 700, nullptr);
+                }
+                st->boardView.setBoard(st->engine->get_board().get_display_matrix());
+                st->boardView.setCurrentSymbol(st->engine->get_current_player().get_symbol());
+                st->boardView.setAvailableNumbers(st->curDesc->availableNumbers(st->engine->get_board(), st->engine->get_current_player().get_symbol()));
+            }
+            InvalidateRect(hwnd, nullptr, FALSE);
+        },
+        [hwnd](int r, int c, int number) {
+            AppState* st = GetState(hwnd);
+            if (!st || !st->engine) return;
+            char sym = st->engine->get_current_player().get_symbol();
+            if (st->engine->get_current_player().get_type() != bgf::PlayerType::HUMAN) return;
+            bgf::Move<char> nmove(r, c, (char)(48 + number));
+            if (!st->engine->submit_move(nmove)) {
+                st->shakeLeft = 6;
+                st->shakeDir = 1;
+                st->statusText = "Invalid move.";
+                st->statusRed = true;
+            } else {
+                st->statusRed = false;
+                st->statusText = "";
+                if (st->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
+                    st->statusText = st->engine->get_status_message();
+                } else if (st->engine->get_current_player().get_type() != bgf::PlayerType::HUMAN) {
+                    SetTimer(hwnd, AI_TIMER_ID, 700, nullptr);
+                }
+                st->boardView.setBoard(st->engine->get_board().get_display_matrix());
+                st->boardView.setCurrentSymbol(st->engine->get_current_player().get_symbol());
+                st->boardView.setAvailableNumbers(st->curDesc->availableNumbers(st->engine->get_board(), st->engine->get_current_player().get_symbol()));
+            }
+            InvalidateRect(hwnd, nullptr, FALSE);
+        },
+        [hwnd](int r, int c) -> std::vector<std::pair<int,int>> {
+            AppState* st = GetState(hwnd);
+            if (!st || !st->engine) return {};
+            auto vm = st->engine->get_board().get_valid_moves(st->engine->get_current_player().get_symbol());
+            std::vector<std::pair<int,int>> out;
+            for (auto& m : vm) {
+                if (m.has_origin() && m.get_origin()->first == r && m.get_origin()->second == c) {
+                    out.push_back({m.get_x(), m.get_y()});
+                }
+            }
+            return out;
+        }
     });
     s->screen = Screen::Play;
 }

@@ -11,6 +11,10 @@
 #include "InfinityBoard.h"
 #include "game8.h"
 #include "Diamond_Game.h"
+#include "FourInARow_Game.h"
+#include "WordBoard.h"
+#include "NumBoard.h"
+#include "FourBoard.h"
 
 namespace gui {
 
@@ -120,6 +124,71 @@ public:
     int rows() const override;
     int columns() const override;
     std::vector<std::pair<int,int>> playableCells() const override;
+    MoveMode moveMode() const override;
+    std::array<char,2> symbols() const override;
+    std::shared_ptr<bgf::Board<char>> makeBoard() const override;
+    std::shared_ptr<bgf::Player<char>> makePlayer(
+        const std::string& name, char symbol, bgf::PlayerType type) const override;
+    std::string sideInfo(const bgf::Board<char>& board) const override;
+};
+
+class FourInARowDescriptor : public GameDescriptor {
+public:
+    std::string name() const override;
+    std::string tagline() const override;
+    std::string category() const override;
+    std::string rulesText() const override;
+    int rows() const override;
+    int columns() const override;
+    MoveMode moveMode() const override;
+    std::array<char,2> symbols() const override;
+    std::shared_ptr<bgf::Board<char>> makeBoard() const override;
+    std::shared_ptr<bgf::Player<char>> makePlayer(
+        const std::string& name, char symbol, bgf::PlayerType type) const override;
+    std::string sideInfo(const bgf::Board<char>& board) const override;
+};
+
+class WordDescriptor : public GameDescriptor {
+public:
+    std::string name() const override;
+    std::string tagline() const override;
+    std::string category() const override;
+    std::string rulesText() const override;
+    int rows() const override;
+    int columns() const override;
+    MoveMode moveMode() const override;
+    std::array<char,2> symbols() const override;
+    std::shared_ptr<bgf::Board<char>> makeBoard() const override;
+    std::shared_ptr<bgf::Player<char>> makePlayer(
+        const std::string& name, char symbol, bgf::PlayerType type) const override;
+    std::string sideInfo(const bgf::Board<char>& board) const override;
+};
+
+class NumDescriptor : public GameDescriptor {
+public:
+    std::string name() const override;
+    std::string tagline() const override;
+    std::string category() const override;
+    std::string rulesText() const override;
+    int rows() const override;
+    int columns() const override;
+    MoveMode moveMode() const override;
+    std::array<char,2> symbols() const override;
+    std::shared_ptr<bgf::Board<char>> makeBoard() const override;
+    std::shared_ptr<bgf::Player<char>> makePlayer(
+        const std::string& name, char symbol, bgf::PlayerType type) const override;
+    std::string sideInfo(const bgf::Board<char>& board) const override;
+    std::vector<int> availableNumbers(const bgf::Board<char>& board, char symbol) const override;
+};
+
+class FourDescriptor : public GameDescriptor {
+public:
+    std::string name() const override;
+    std::string tagline() const override;
+    std::string category() const override;
+    std::string rulesText() const override;
+    int rows() const override;
+    int columns() const override;
     MoveMode moveMode() const override;
     std::array<char,2> symbols() const override;
     std::shared_ptr<bgf::Board<char>> makeBoard() const override;

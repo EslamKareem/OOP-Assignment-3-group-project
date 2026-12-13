@@ -3,21 +3,33 @@
 #include <windows.h>
 #include <functional>
 #include <vector>
+#include <utility>
 
 namespace gui {
 
-// Reports user intent from the board view. The controller owns the engine.
 struct BoardViewCallbacks {
     std::function<void(int row, int col)> onCellClick;
     std::function<void(int col)> onColumnClick;
     std::function<void(int fromRow, int fromCol, int toRow, int toCol)> onSlide;
-    std::function<void(int row, int col, char letter)> onLetterClick;
-    std::function<void(int row, int col, int number)> onNumberClick;
+    std::function<void(int row, int col, char letter)> onLetterPick;
+    std::function<void(int row, int col, int number)> onNumberPick;
+    // Slide: return legal targets for the selected piece (r,c).
+    std::function<std::vector<std::pair<int,int>>(int r, int c)> getLegalTargets;
 };
 
-// Generic owner-drawn board view. Knows geometry + input only; rules live in
-// the descriptor and the framework board. Double-buffering is handled by the
-// caller (this paints into an HDC supplied by the window).
+enum class InputPhase { IDLE, PICK_TARGET, PICK_LETTER, PICK_NUMBER, PICK_CELL };
+
+struct DropAnim {
+    bool active = false;
+    int col = 0;
+    int targetRow = 0;
+    int curRow = 0;
+    char sym = 32;
+    int pct = 0;
+};
+
+// Generic owner-drawn board view. Geometry + input only; rules live in the
+// descriptor and framework board. Caller double-buffers (paints into mem).
 class BoardView {
 public:
     BoardView();
@@ -29,16 +41,24 @@ public:
     void setReduceMotion(bool reduce);
     void setCallbacks(BoardViewCallbacks cb);
     void setCurrentSymbol(char sym);
+    void setAvailableNumbers(const std::vector<int>& nums);
 
+    // Start a Four-in-a-row drop animation (col, landed row).
+    void startDropAnim(int col, int landedRow, char sym);
+
+    // Paint the board (+ picker overlays) into mem.
     void paint(HDC mem);
 
     bool onLButtonDown(int x, int y);
     void onMouseMove(int x, int y);
-
+    // ~16 ms tick. Returns true while animating.
     bool tick();
 
     int boardWidth() const { return boardW_; }
     int boardHeight() const { return boardH_; }
+    bool animating() const {
+        return dropAnim_.active || dropAnim_.pct < 100 || inputPhase_ != InputPhase::IDLE;
+    }
 
 private:
     const GameDescriptor* desc_ = nullptr;
@@ -52,21 +72,33 @@ private:
     int boardH_ = 0;
     bool reduceMotion_ = false;
     BoardViewCallbacks cb_;
-    char currentSymbol_ = ' ';
-    int hoverRow_ = -1;
-    int hoverCol_ = -1;
+    char currentSymbol_ = 32;
+    std::vector<int> availNums_;
+
+    InputPhase inputPhase_ = InputPhase::IDLE;
     int selRow_ = -1;
     int selCol_ = -1;
-    int animPhase_ = 0;
+    int pendRow_ = -1;
+    int pendCol_ = -1;
+    int pendNum_ = 0;
+    int hoverCol_ = -1;
+    std::vector<std::pair<int,int>> legalTargets_;
+    DropAnim dropAnim_;
 
     bool cellRect(int r, int c, RECT& out) const;
     bool hitTest(int x, int y, int& r, int& c) const;
     bool isPlayable(int r, int c) const;
     bool cellChanged(int r, int c) const;
+    bool isOwnPiece(int r, int c) const;
+    COLORREF cellBg(int r, int c) const;
+
     void drawPanel(HDC mem) const;
     void drawCell(HDC mem, int r, int c) const;
     void drawMark(HDC mem, int r, int c, char sym, int scalePct) const;
-    COLORREF cellBg(int r, int c) const;
+    void drawPicker(HDC mem);
+    void drawDropMark(HDC mem) const;
+    void finishDrop();
+    void resetInput();
 };
 
 } // namespace gui

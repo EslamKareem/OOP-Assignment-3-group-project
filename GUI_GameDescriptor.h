@@ -45,6 +45,10 @@ public:
     virtual std::string sideInfo(const bgf::Board<char>& board) const {
         return {};
     }
+
+    virtual std::vector<int> availableNumbers(const bgf::Board<char>& board, char symbol) const {
+        return {};
+    }
 };
 
 } // namespace gui

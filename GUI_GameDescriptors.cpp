@@ -201,4 +201,113 @@ std::shared_ptr<bgf::Player<char>> DiamondDescriptor::makePlayer(
 std::string DiamondDescriptor::sideInfo(const bgf::Board<char>& board) const {
     return {};
 }
+
+// Four in a Row
+std::string FourInARowDescriptor::name() const { return "Four in a Row"; }
+std::string FourInARowDescriptor::tagline() const { return "Drop marks, connect 4"; }
+std::string FourInARowDescriptor::category() const { return "2 players"; }
+std::string FourInARowDescriptor::rulesText() const {
+    return "Click a column to drop your mark. Connect 4 in a row (any direction) to win.";
+}
+int FourInARowDescriptor::rows() const { return 6; }
+int FourInARowDescriptor::columns() const { return 7; }
+MoveMode FourInARowDescriptor::moveMode() const { return MoveMode::ColumnClick; }
+std::array<char,2> FourInARowDescriptor::symbols() const { return {'X', 'O'}; }
+std::shared_ptr<bgf::Board<char>> FourInARowDescriptor::makeBoard() const {
+    return std::make_shared<FourInARowBoard>();
+}
+std::shared_ptr<bgf::Player<char>> FourInARowDescriptor::makePlayer(
+    const std::string& name, char symbol, bgf::PlayerType type) const {
+    if (type == bgf::PlayerType::RANDOM)
+        return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
+    if (type == bgf::PlayerType::AI)
+        return std::make_shared<FourInARowMinimaxPlayer>(name, symbol);
+    return std::make_shared<bgf::Player<char>>(name, symbol, bgf::PlayerType::HUMAN);
+}
+std::string FourInARowDescriptor::sideInfo(const bgf::Board<char>& board) const {
+    return {};
+}
+
+// Word
+std::string WordDescriptor::name() const { return "Word Tic-Tac-Toe"; }
+std::string WordDescriptor::tagline() const { return "Build a valid 3-letter word"; }
+std::string WordDescriptor::category() const { return "2 players"; }
+std::string WordDescriptor::rulesText() const {
+    return "Click a cell, then pick a letter A-Z. Complete any dictionary word to win.";
+}
+int WordDescriptor::rows() const { return 3; }
+int WordDescriptor::columns() const { return 3; }
+MoveMode WordDescriptor::moveMode() const { return MoveMode::LetterPick; }
+std::array<char,2> WordDescriptor::symbols() const { return {'A', 'B'}; }
+std::shared_ptr<bgf::Board<char>> WordDescriptor::makeBoard() const {
+    return std::make_shared<WordBoard>();
+}
+std::shared_ptr<bgf::Player<char>> WordDescriptor::makePlayer(
+    const std::string& name, char symbol, bgf::PlayerType type) const {
+    if (type == bgf::PlayerType::RANDOM)
+        return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
+    if (type == bgf::PlayerType::AI)
+        return std::make_shared<WordMinimaxPlayer>(name, symbol);
+    return std::make_shared<bgf::Player<char>>(name, symbol, bgf::PlayerType::HUMAN);
+}
+std::string WordDescriptor::sideInfo(const bgf::Board<char>& board) const {
+    return {};
+}
+
+// Numerical
+std::string NumDescriptor::name() const { return "Numerical Tic-Tac-Toe"; }
+std::string NumDescriptor::tagline() const { return "Make a line sum to 15"; }
+std::string NumDescriptor::category() const { return "2 players"; }
+std::string NumDescriptor::rulesText() const {
+    return "X uses odd numbers, O uses even. Pick a chip, then a cell. A line summing to 15 wins.";
+}
+int NumDescriptor::rows() const { return 3; }
+int NumDescriptor::columns() const { return 3; }
+MoveMode NumDescriptor::moveMode() const { return MoveMode::NumberPick; }
+std::array<char,2> NumDescriptor::symbols() const { return {'X', 'O'}; }
+std::shared_ptr<bgf::Board<char>> NumDescriptor::makeBoard() const {
+    return std::make_shared<NumBoard>();
+}
+std::shared_ptr<bgf::Player<char>> NumDescriptor::makePlayer(
+    const std::string& name, char symbol, bgf::PlayerType type) const {
+    if (type == bgf::PlayerType::RANDOM)
+        return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
+    if (type == bgf::PlayerType::AI)
+        return std::make_shared<NumMinimaxPlayer>(name, symbol);
+    return std::make_shared<bgf::Player<char>>(name, symbol, bgf::PlayerType::HUMAN);
+}
+std::string NumDescriptor::sideInfo(const bgf::Board<char>& board) const {
+    return {};
+}
+std::vector<int> NumDescriptor::availableNumbers(const bgf::Board<char>& board, char symbol) const {
+    const NumBoard* nb = dynamic_cast<const NumBoard*>(&board);
+    if (!nb) return {};
+    return nb->get_available_numbers(symbol);
+}
+
+// 4x4
+std::string FourDescriptor::name() const { return "4x4 Tic-Tac-Toe"; }
+std::string FourDescriptor::tagline() const { return "Slide tokens to align three"; }
+std::string FourDescriptor::category() const { return "2 players"; }
+std::string FourDescriptor::rulesText() const {
+    return "Click one of your pieces, then a highlighted neighbour to slide. Align 3 to win.";
+}
+int FourDescriptor::rows() const { return 4; }
+int FourDescriptor::columns() const { return 4; }
+MoveMode FourDescriptor::moveMode() const { return MoveMode::Slide; }
+std::array<char,2> FourDescriptor::symbols() const { return {'X', 'O'}; }
+std::shared_ptr<bgf::Board<char>> FourDescriptor::makeBoard() const {
+    return std::make_shared<FourBoard>();
+}
+std::shared_ptr<bgf::Player<char>> FourDescriptor::makePlayer(
+    const std::string& name, char symbol, bgf::PlayerType type) const {
+    if (type == bgf::PlayerType::RANDOM)
+        return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
+    if (type == bgf::PlayerType::AI)
+        return std::make_shared<FourBoardMinimaxPlayer>(name, symbol);
+    return std::make_shared<bgf::Player<char>>(name, symbol, bgf::PlayerType::HUMAN);
+}
+std::string FourDescriptor::sideInfo(const bgf::Board<char>& board) const {
+    return {};
+}
 } // namespace gui
