@@ -1,6 +1,7 @@
 #include "GUI_BoardView.h"
 #include "GUI_Theme.h"
 #include <algorithm>
+#include <cmath>
 
 namespace gui {
 
@@ -32,9 +33,16 @@ void BoardView::setDescriptor(const GameDescriptor& d) {
 void BoardView::setBoard(const std::vector<std::vector<char>>& matrix) {
     prevMatrix_ = matrix_;
     matrix_ = matrix;
+    popAnim_ = reduceMotion_ ? 100 : 0;
 }
 
-void BoardView::setReduceMotion(bool reduce) { reduceMotion_ = reduce; }
+void BoardView::setReduceMotion(bool reduce) {
+    reduceMotion_ = reduce;
+    if (reduce) {
+        hoverFade_ = 100; popAnim_ = 100;
+        shakeActive_ = false; flashActive_ = false;
+    }
+}
 void BoardView::setCallbacks(BoardViewCallbacks cb) { cb_ = cb; }
 void BoardView::setCurrentSymbol(char sym) { currentSymbol_ = sym; }
 void BoardView::setAvailableNumbers(const std::vector<int>& nums) { availNums_ = nums; }
@@ -90,16 +98,17 @@ bool BoardView::isOwnPiece(int r, int c) const {
 
 COLORREF BoardView::cellBg(int r, int c) const {
     if (!isPlayable(r, c)) return gui::C_INVALID;
-    if (desc_->moveMode() == MoveMode::ColumnClick && c == hoverCol_)
-        return gui::C_HOVER;
     if (r == selRow_ && c == selCol_) return gui::C_GOLD;
     bool target = false;
     for (auto& t : legalTargets_)
         if (t.first == r && t.second == c) { target = true; break; }
     if (target) return gui::C_PLAYER1;
+    if (desc_->moveMode() == MoveMode::ColumnClick && c == hoverCol_)
+        return gui::C_HOVER;
+    if (r == hoverR_ && c == hoverC_)
+        return blendColor(gui::C_CELL, gui::C_HOVER, hoverFade_ * 40 / 100);
     return gui::C_CELL;
 }
-
 void BoardView::paint(HDC mem) {
     if (!desc_) return;
     HBRUSH panelBrush = CreateSolidBrush(gui::C_PANEL);
@@ -405,6 +414,38 @@ bool BoardView::tick() {
         return true;
     }
     return inputPhase_ != InputPhase::IDLE;
+}
+
+void BoardView::startShake() {
+    if (reduceMotion_) return;
+    shakeActive_ = true;
+    shakePct_ = 0;
+}
+
+void BoardView::startFlash() {
+    if (reduceMotion_) return;
+    flashActive_ = true;
+    flashPct_ = 0;
+}
+COLORREF BoardView::blendColor(COLORREF a, COLORREF b, int pct) const {
+    int ar = (BYTE)(a), ag = (BYTE)(a >> 8), ab = (BYTE)(a >> 16);
+    int br = (BYTE)(b), bg = (BYTE)(b >> 8), bb = (BYTE)(b >> 16);
+    int r = ar + (br - ar) * pct / 100;
+    int g = ag + (bg - ag) * pct / 100;
+    int bl = ab + (bb - ab) * pct / 100;
+    return RGB(r, g, bl);
+}
+int BoardView::shakeOffsetX() const {
+    if (!shakeActive_) return 0;
+    // damped sine: 3 oscillations across shakePct_ 0..100
+    double t = shakePct_ / 100.0;
+    double amp = (1.0 - t) * cellSize_ * 0.15;
+    return (int)(amp * sin(t * 3 * 3.14159265 * 2));
+}
+COLORREF BoardView::flashBorder() const {
+    if (!flashActive_) return gui::C_BORDER;
+    // alternate border gold / normal across flashPct_
+    return (flashPct_ / 25) % 2 == 0 ? gui::C_GOLD : gui::C_BORDER;
 }
 
 } // namespace gui

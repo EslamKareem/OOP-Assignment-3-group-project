@@ -8,6 +8,9 @@
 #include <array>
 #include <sstream>
 #include <algorithm>
+#include <thread>
+#include <atomic>
+#include <optional>
 
 #include "BoardGame_Framework.h"
 #include "GUI_Theme.h"
@@ -20,6 +23,7 @@ using namespace gui;
 enum class Screen { Home, Setup, Play, Settings };
 
 constexpr UINT_PTR AI_TIMER_ID = 1;
+constexpr UINT_PTR TICK_TIMER_ID = 2;
 
 enum ActionId {
     ACT_RESTART = 2000,
@@ -79,6 +83,11 @@ struct AppState {
     bool gameOverShown = false;
 
     bool reduceMotion = false;
+    int aiTurnIndex = 0;
+    bool aiThinking = false;
+    std::atomic<bool> aiReady{false};
+    std::optional<bgf::Move<char>> aiPendingMove;
+    std::thread aiThread;
 };
 
 static AppState* GetState(HWND hwnd) {
@@ -499,6 +508,33 @@ static void DrawSettings(AppState* s, HDC mem, const RECT& win) {
     AddRegion(s, ACT_BACK, backB);
 }
 
+
+static void humanMoveDone(HWND hwnd) {
+    AppState* s = GetState(hwnd);
+    if (!s || !s->engine) return;
+    s->aiTurnIndex = 1 - s->aiTurnIndex;
+    if (s->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
+        KillTimer(hwnd, AI_TIMER_ID);
+        s->aiThinking = false; s->aiReady = false;
+        s->statusText = s->engine->get_status_message();
+        if (!s->gameOverShown) {
+            s->gameOverShown = true;
+            std::string m = s->engine->get_status_message();
+            if (m.empty()) m = "Game over.";
+            MessageBoxA(hwnd, m.c_str(), "Game Over", MB_OK | MB_ICONINFORMATION);
+        }
+        return;
+    }
+    auto& cur = s->engine->get_current_player();
+    if (cur.get_type() == bgf::PlayerType::HUMAN) {
+        KillTimer(hwnd, AI_TIMER_ID);
+        s->aiThinking = false; s->aiReady = false;
+        s->statusText = "Turn: " + s->engine->get_current_player().get_name() + " (" + std::string(1, s->engine->get_current_player().get_symbol()) + ")";
+        return;
+    }
+    // Next player is AI: trigger a decision on the AI timer.
+    SetTimer(hwnd, AI_TIMER_ID, 40, nullptr);
+}
 static void StartGame(HWND hwnd, size_t index) {
     AppState* s = GetState(hwnd);
     if (!s || index >= s->games.size()) return;
@@ -522,6 +558,7 @@ static void StartGame(HWND hwnd, size_t index) {
 
     s->engine = std::make_unique<bgf::GameEngine<char>>( board, std::array<std::shared_ptr<bgf::Player<char>>, 2>{ p1, p2 }, nullptr);
     s->gameOverShown = false;
+    s->aiTurnIndex = 0;
     s->statusText = "";
     s->statusRed = false;
 
@@ -546,6 +583,7 @@ static void StartGame(HWND hwnd, size_t index) {
             bgf::Move<char> move(r, c, sym);
             if (!st->engine->submit_move(move)) {
                 st->statusText = "Invalid move.";
+                st->boardView.startShake();
                 st->statusRed = true;
             } else {
                 auto after = st->engine->get_board().get_display_matrix();
@@ -586,6 +624,7 @@ static void StartGame(HWND hwnd, size_t index) {
             bgf::Move<char> cmove(0, col, sym);
             if (!st->engine->submit_move(cmove)) {
                 st->statusText = "Invalid move.";
+                st->boardView.startShake();
                 st->statusRed = true;
             } else {
                 auto after = st->engine->get_board().get_display_matrix();
@@ -624,6 +663,7 @@ static void StartGame(HWND hwnd, size_t index) {
             bgf::Move<char> smove(tr, tc, sym, fr, fc);
             if (!st->engine->submit_move(smove)) {
                 st->statusText = "Invalid move.";
+                st->boardView.startShake();
                 st->statusRed = true;
             } else {
                 st->statusRed = false;
@@ -652,6 +692,7 @@ static void StartGame(HWND hwnd, size_t index) {
             bgf::Move<char> wmove(r, c, letter);
             if (!st->engine->submit_move(wmove)) {
                 st->statusText = "Invalid move.";
+                st->boardView.startShake();
                 st->statusRed = true;
             } else {
                 st->statusRed = false;
@@ -681,6 +722,7 @@ static void StartGame(HWND hwnd, size_t index) {
             bgf::Move<char> nmove(r, c, (char)(48 + number));
             if (!st->engine->submit_move(nmove)) {
                 st->statusText = "Invalid move.";
+                st->boardView.startShake();
                 st->statusRed = true;
             } else {
                 st->statusRed = false;
@@ -721,29 +763,94 @@ static void StartGame(HWND hwnd, size_t index) {
 static void OnAiTimer(HWND hwnd) {
     AppState* s = GetState(hwnd);
     if (!s || !s->engine) return;
-    bool ok = s->engine->step_ai();
-    if (ok) {
-        s->boardView.setBoard(s->engine->get_board().get_display_matrix());
-        s->boardView.setCurrentSymbol(s->engine->get_current_player().get_symbol());
-        s->boardView.setAvailableNumbers(s->curDesc->availableNumbers(s->engine->get_board(), s->engine->get_current_player().get_symbol()));
-        if (s->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
+    if (s->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
+        KillTimer(hwnd, AI_TIMER_ID);
+        s->aiThinking = false; s->aiReady = false;
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return;
+    }
+    auto& cur = s->engine->get_current_player();
+
+    // If a Smart AI is thinking on the worker thread, poll for its result.
+    if (s->aiThinking) {
+        if (s->aiReady.load(std::memory_order_acquire)) {
             KillTimer(hwnd, AI_TIMER_ID);
-            s->statusText = s->engine->get_status_message();
-            if (!s->gameOverShown) {
-                s->gameOverShown = true;
-                std::string msg = s->engine->get_status_message();
-                if (msg.empty()) msg = "Game over.";
-                MessageBoxA(hwnd, msg.c_str(), "Game Over", MB_OK | MB_ICONINFORMATION);
+            s->aiThinking = false;
+            if (s->aiThread.joinable()) s->aiThread.join();
+            if (s->aiPendingMove) {
+                bool ok = s->engine->submit_move(*s->aiPendingMove);
+                s->aiPendingMove.reset();
+                if (ok) {
+                    s->boardView.setBoard(s->engine->get_board().get_display_matrix());
+                    s->boardView.setCurrentSymbol(s->engine->get_current_player().get_symbol());
+                    s->boardView.setAvailableNumbers(s->curDesc->availableNumbers(s->engine->get_board(), s->engine->get_current_player().get_symbol()));
+                    s->aiTurnIndex = 1 - s->aiTurnIndex;
+                    if (s->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
+                        s->statusText = s->engine->get_status_message();
+                        if (!s->gameOverShown) {
+                            s->gameOverShown = true;
+                            std::string msg = s->engine->get_status_message();
+                            if (msg.empty()) msg = "Game over.";
+                            MessageBoxA(hwnd, msg.c_str(), "Game Over", MB_OK | MB_ICONINFORMATION);
+                        }
+                    } else {
+                        SetTimer(hwnd, AI_TIMER_ID, 40, nullptr);
+                    }
+                }
             }
-        } else if (s->engine->get_current_player().get_type() == bgf::PlayerType::HUMAN) {
+        } else {
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return;
+    }
+
+    // Not currently thinking: start a decision for the current player.
+    if (cur.get_type() == bgf::PlayerType::HUMAN) {
+        KillTimer(hwnd, AI_TIMER_ID);
+        s->aiThinking = false; s->aiReady = false;
+        return; // wait for human click
+    }
+    if (cur.get_type() == bgf::PlayerType::RANDOM) {
+        KillTimer(hwnd, AI_TIMER_ID);
+        s->aiThinking = false; s->aiReady = false;
+        bool ok = s->engine->step_ai();
+        if (ok) {
+            s->boardView.setBoard(s->engine->get_board().get_display_matrix());
+            s->boardView.setCurrentSymbol(s->engine->get_current_player().get_symbol());
+            s->boardView.setAvailableNumbers(s->curDesc->availableNumbers(s->engine->get_board(), s->engine->get_current_player().get_symbol()));
+            s->aiTurnIndex = 1 - s->aiTurnIndex;
+            if (s->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
+                s->statusText = s->engine->get_status_message();
+                if (!s->gameOverShown) {
+                    s->gameOverShown = true;
+                    std::string msg = s->engine->get_status_message();
+                    if (msg.empty()) msg = "Game over.";
+                    MessageBoxA(hwnd, msg.c_str(), "Game Over", MB_OK | MB_ICONINFORMATION);
+                }
+            } else {
+                SetTimer(hwnd, AI_TIMER_ID, 40, nullptr);
+            }
+        } else {
             KillTimer(hwnd, AI_TIMER_ID);
         }
-    } else {
-        KillTimer(hwnd, AI_TIMER_ID);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return;
     }
+
+    // Smart AI: compute on a worker thread so the window never freezes.
+    s->aiThinking = true;
+    s->aiReady = false;
+    auto sim = s->engine->get_board().clone();
+    auto aiPlayer = s->players[s->aiTurnIndex];
+    aiPlayer->set_board_ptr(sim.get());
+    s->aiThread = std::thread([sim = std::move(sim), aiPlayer, s]() mutable {
+        auto m = aiPlayer->choose_move();
+        s->aiPendingMove = m;
+        aiPlayer->set_board_ptr(&s->engine->get_board());
+        s->aiReady.store(true, std::memory_order_release);
+    });
     InvalidateRect(hwnd, nullptr, FALSE);
 }
-
 static void HandleAction(HWND hwnd, int action) {
     AppState* s = GetState(hwnd);
     if (!s) return;
@@ -751,6 +858,7 @@ static void HandleAction(HWND hwnd, int action) {
     case ACT_RESTART: StartGame(hwnd, s->selectedGame); break;
     case ACT_BACK:
         s->screen = Screen::Home;
+        SetTimer(hwnd, TICK_TIMER_ID, 16, nullptr);
         s->p1Field.focused = s->p2Field.focused = false;
         InvalidateRect(hwnd, nullptr, FALSE);
         break;
@@ -809,11 +917,16 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         BuildGameList(s);
         CreateFonts(s);
         s->screen = Screen::Home;
+        SetTimer(hwnd, TICK_TIMER_ID, 16, nullptr);
         return 0;
     }
 
     case WM_TIMER:
         if (wParam == AI_TIMER_ID) OnAiTimer(hwnd);
+        else if (wParam == TICK_TIMER_ID) {
+            AppState* s = GetState(hwnd);
+            if (s && s->boardView.tick()) InvalidateRect(hwnd, nullptr, FALSE);
+        }
         return 0;
 
     case WM_LBUTTONDOWN: {
