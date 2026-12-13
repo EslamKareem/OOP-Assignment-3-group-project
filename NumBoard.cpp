@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <cstdlib>
 using namespace std;
 
 const int lines[8][3][2] = {
@@ -170,9 +171,9 @@ int NumMinimaxPlayer::minimax(bgf::Board<char> &b, int depth, int alpha, int bet
         vector<bgf::Move<char>> moves = b.get_valid_moves(opponent_symbol());
         for(const bgf::Move<char>& m : moves){
             b.update_board(m);
-            best = max(best, minimax(b, depth + 1, alpha, beta, true));
+            best = min(best, minimax(b, depth + 1, alpha, beta, true));
             b.undo_move(m);
-            beta = max(beta , best);
+            beta = min(beta , best);
             if(beta <= alpha) break;
         }
         return best;
@@ -246,6 +247,7 @@ optional<bgf::Move<char>> NumConsoleUI::get_human_move(const bgf::Player<char>& 
              << "), enter row, col, and number : ";
 
         if (!(cin >> x >> y >> num)) {
+            if (cin.eof()) exit(0);
             cin.clear();
             cin.ignore(numeric_limits<streamsize>::max(), '\n');
             continue;

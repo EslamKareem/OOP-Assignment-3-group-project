@@ -1,5 +1,6 @@
 #include "game8.h"
 #include <algorithm>
+#include <cstdlib>
 #include <cctype>
 #include <iostream>
 #include <limits>
@@ -152,6 +153,7 @@ namespace game8 {
                   << "), enter row and column: ";
         int x, y;
         if (!(std::cin >> x >> y)) {
+            if (std::cin.eof()) exit(0);
             std::cin.clear();
             std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
             return std::nullopt;

@@ -7,9 +7,6 @@
 
 ObsBoard::ObsBoard() : bgf::Board<char>(size, size, blank) {}
 
-namespace {
-    bool random_obstacles = true;
-}
 
 bool ObsBoard::update_board(const bgf::Move<char>& move) {
     int r = move.get_x(), c = move.get_y();

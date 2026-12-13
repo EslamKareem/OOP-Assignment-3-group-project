@@ -2,6 +2,7 @@
 #include <iostream>
 #include <limits>
 #include <algorithm>
+#include <cstdlib>
 SUSBoard::SUSBoard()
     : bgf::Board<char>(3, 3, BLANK) {
 }
@@ -209,6 +210,7 @@ std::optional<bgf::Move<char>> SUSConsoleUI::get_human_move(const bgf::Player<ch
         << "), enter x and y (0 to 2): ";
 
     while (!(std::cin >> x >> y) || x < 0 || x > 2 || y < 0 || y > 2) {
+        if (std::cin.eof()) exit(0);
         std::cout << "Please enter two numbers between 0 and 2: ";
         std::cin.clear();
         std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');

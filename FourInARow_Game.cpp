@@ -1,6 +1,7 @@
 #include "FourInARow_Game.h"
 #include "BoardGame_Framework.h"
 #include <algorithm>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -266,6 +267,7 @@ FourInARowConsoleUI::get_human_move(const bgf::Player<char> &player) {
             << "), enter column (0 to 6): ";
 
   while (!(std::cin >> col) || col < 0 || col > 6) {
+    if (std::cin.eof()) exit(0);
     std::cout << "Pick a column between 0 and 6: ";
     std::cin.clear();
     std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');

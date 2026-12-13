@@ -80,10 +80,12 @@ void play_sus()
 {
   shared_ptr<SUSBoard> board = make_shared<SUSBoard>();
   shared_ptr<SUSConsoleUI> ui = make_shared<SUSConsoleUI>();
+  ui->set_board(board.get());
   array<shared_ptr<bgf::Player<char>>, 2> players = ui->setup_players();
 
   bgf::GameEngine<char> game(board, players, ui);
   game.run();
+  ui->display_final_scores(*board);
 }
 
 void play_seven()

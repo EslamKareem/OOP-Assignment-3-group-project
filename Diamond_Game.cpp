@@ -1,5 +1,6 @@
 #include <iostream>
 #include <limits>
+#include <cstdlib>
 #include "Diamond_Game.h"
 
 DiamondBoard::DiamondBoard()
@@ -224,6 +225,7 @@ DiamondConsoleUI::get_human_move(const bgf::Player<char> &player)
     while (!(std::cin >> x >> y) ||
            x < 0 || x > 4 || y < 0 || y > 4)
     {
+        if (std::cin.eof()) exit(0);
 
         std::cin.clear();
         std::cin.ignore(

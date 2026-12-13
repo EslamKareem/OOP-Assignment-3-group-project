@@ -1,5 +1,6 @@
 #include <iostream>
 #include <limits>
+#include <cstdlib>
 #include "Misere_Game.h"
 
 MisereBoard::MisereBoard()
@@ -164,6 +165,7 @@ MisereConsoleUI::get_human_move(const bgf::Player<char> &player)
     while (!(std::cin >> x >> y) ||
            x < 0 || x > 2 || y < 0 || y > 2)
     {
+        if (std::cin.eof()) exit(0);
 
         std::cin.clear();
         std::cin.ignore(
