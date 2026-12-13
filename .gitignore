@@ -1,0 +1,20 @@
+# Build output (MSYS2/MinGW per AGENTS.md build command)
+board_games_gui.exe
+*.exe
+
+# Object / intermediate files
+*.o
+*.obj
+*.d
+
+# Build artifacts
+*.dSYM
+*.pdb
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
