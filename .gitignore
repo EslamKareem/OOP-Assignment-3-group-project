@@ -18,5 +18,6 @@ board_games_gui.exe
 # OS
 .DS_Store
 Thumbs.db
-# Agents.md build command
-AGENTS.md
+
+# Windows runtime DLL needed for Wine testing
+libwinpthread-1.dll
