@@ -36,8 +36,9 @@ enum ActionId {
     ACT_SETTINGS = 3003,
     ACT_NEW_GAME = 3004,
     ACT_RESET = 3005,
-    ACT_RULES = 3006,
-    ACT_TOGGLE_MOTION = 3007,
+    ACT_CONTINUE = 3006,
+    ACT_RULES = 3007,
+    ACT_TOGGLE_MOTION = 3008,
     ACT_TYPE_P1_HUMAN = 3100,
     ACT_TYPE_P1_RANDOM = 3101,
     ACT_TYPE_P1_AI = 3102,
@@ -125,6 +126,25 @@ static void BuildGameList(AppState* s) {
     s->games.push_back(std::make_shared<WordDescriptor>());
     s->games.push_back(std::make_shared<NumDescriptor>());
     s->games.push_back(std::make_shared<FourDescriptor>());
+}
+
+// Image 2 sidebar badges (order: SUS, Misere, 5x5, Obstacles, Infinity,
+// Pyramid, Diamond, Four in a Row, Word, Numerical, 4x4).
+static void SidebarBadge(size_t index, std::wstring& text, COLORREF& bg) {
+    switch (index) {
+    case 0:  text = L"Scoring";   bg = C_HOVER; break;             // SUS (cyan)
+    case 1:  text = L"Inverse";   bg = RGB(0xB3, 0x88, 0xFF); break; // Misere (purple)
+    case 2:  text = L"5x5 Grid";  bg = C_GOLD; break;              // 5x5 (amber)
+    case 3:  text = L"6x6 Grid";  bg = RGB(0x70, 0x80, 0x90); break; // Obstacles (slate)
+    case 4:  text = L"Dynamic";   bg = RGB(0x3B, 0x82, 0xF6); break; // Infinity (blue)
+    case 5:  text = L"Pyramid";   bg = RGB(0x3D, 0xDC, 0x97); break; // Pyramid (green)
+    case 6:  text = L"Diamond";   bg = RGB(0x22, 0xD3, 0xEE); break; // Diamond (teal)
+    case 7:  text = L"6x7 Gravity"; bg = C_PLAYER2; break;         // Four in a Row (red)
+    case 8:  text = L"Vocabulary";bg = RGB(0xF4, 0x72, 0xB6); break; // Word (pink)
+    case 9:  text = L"Math";      bg = C_GOLD; break;              // Numerical (amber)
+    case 10: text = L"Sliding";   bg = RGB(0x63, 0x66, 0xF1); break; // 4x4 (indigo)
+    default: text = L"Game";      bg = C_MUTED; break;
+    }
 }
 
 static bgf::PlayerType ToPlayerType(int t) {
@@ -268,8 +288,6 @@ static void DrawSidebar(AppState* s, HDC mem, RECT r) {
     DrawTextW2(mem, L"Game Selector", { r.left + PAD, yy, r.right - PAD, yy + 22 }, s->fontNormal, C_MUTED, DT_LEFT | DT_SINGLELINE);
     yy += 34;
 
-    const bool elevated[11] = { true, true, true, false, false, false, true, true, true, false, true };
-
     int rowH = 56, gap = 10;
     for (size_t i = 0; i < s->games.size(); ++i) {
         bool sel = (s->selectedGame == i);
@@ -293,8 +311,9 @@ static void DrawSidebar(AppState* s, HDC mem, RECT r) {
         RECT nr{ glyph.right + 14, row.top + 4, row.right - 90, row.top + 22 };
         DrawTextW2(mem, name, nr, sel ? s->fontBig : s->fontNormal, sel ? C_BACKGROUND : C_TEXT, DT_LEFT | DT_SINGLELINE);
 
-        std::wstring badge = elevated[i] ? L"Elevated" : L"Amber";
-        COLORREF badgeBg = elevated[i] ? C_HOVER : C_GOLD;
+        std::wstring badge;
+        COLORREF badgeBg;
+        SidebarBadge(i, badge, badgeBg);
         SIZE sz{}; HFONT of = (HFONT)SelectObject(mem, s->fontSmall);
         GetTextExtentPoint32W(mem, badge.c_str(), (int)badge.size(), &sz);
         SelectObject(mem, of);
@@ -358,6 +377,9 @@ static void DrawHeader(AppState* s, HDC mem, RECT r) {
     RECT rst{ ng.right + 10, by, ng.right + 10 + 80, by + 34 };
     DrawButton(s, mem, rst, L"Reset", s->fontNormal, false);
     AddRegion(s, ACT_RESET, rst);
+    RECT con{ rst.right + 10, by, rst.right + 10 + 92, by + 34 };
+    DrawButton(s, mem, con, L"Continue", s->fontNormal, false);
+    AddRegion(s, ACT_CONTINUE, con);
 
     std::wstring status;
     if (s->engine && s->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
@@ -365,7 +387,7 @@ static void DrawHeader(AppState* s, HDC mem, RECT r) {
     } else {
         status = L"Match Status: In Progress";
     }
-    RECT sr{ 1060, by + 6, r.right - PAD, by + 34 };
+    RECT sr{ r.right - 300, by + 6, r.right - PAD, by + 34 };
     DrawTextW2(mem, status, sr, s->fontNormal, C_MUTED, DT_RIGHT | DT_SINGLELINE);
 }
 
@@ -848,6 +870,7 @@ static void OnAiTimer(HWND hwnd) {
         return;
     }
 
+    // Smart AI: minimax runs in a background thread on a board clone.
     s->aiThinking = true;
     s->aiReady = false;
     auto sim = s->engine->get_board().clone();
@@ -877,6 +900,7 @@ static void HandleAction(HWND hwnd, int action) {
         break;
     case ACT_NEW_GAME: StartGame(hwnd, s->selectedGame); break;
     case ACT_RESET: StartGame(hwnd, s->selectedGame); break;
+    case ACT_CONTINUE: StartGame(hwnd, s->selectedGame); break;
     case ACT_RULES:
         if (s->curDesc) {
             std::string r = s->curDesc->rulesText();
@@ -1005,6 +1029,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         KillTimer(hwnd, TICK_TIMER_ID);
         AppState* s = GetState(hwnd);
         if (s) {
+            if (s->aiThread.joinable()) s->aiThread.join();
             if (s->bb.dc) BackBuffer::release(s->bb);
             DestroyFonts(s);
         }
@@ -1029,7 +1054,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     AppState* s = new AppState();
     s->hinst = hInstance;
     HWND hwnd = CreateWindowExA(
-        0, "FCAIGameWindow", "FCAI Board Game Suite v6.0",
+        0, "FCAIGameWindow", "FCAI Board Game Suite",
         WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, 1300, 850,
         nullptr, nullptr, hInstance, s);
