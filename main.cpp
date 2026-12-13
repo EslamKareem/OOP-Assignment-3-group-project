@@ -8,13 +8,16 @@
 #include "SUS_Game.h"
 #include "FourBoard.h"
 #include "game8.h"
+#include "Misere_Game.h"
+#include "Diamond_Game.h"
 #include <array>
 #include <iostream>
 #include <memory>
 #include <limits>
 using namespace std;
 
-void play_num() {
+void play_num()
+{
   shared_ptr<NumBoard> board = make_shared<NumBoard>();
   shared_ptr<NumConsoleUI> ui = make_shared<NumConsoleUI>();
   array<shared_ptr<bgf::Player<char>>, 2> players = ui->setup_players();
@@ -23,7 +26,8 @@ void play_num() {
   game.run();
 }
 
-void play_obs(){
+void play_obs()
+{
   shared_ptr<ObsBoard> board = make_shared<ObsBoard>();
   shared_ptr<ObsConsoleUI> ui = make_shared<ObsConsoleUI>();
   array<shared_ptr<bgf::Player<char>>, 2> players = ui->setup_players();
@@ -32,7 +36,8 @@ void play_obs(){
   game.run();
 }
 
-void play_inf(){
+void play_inf()
+{
   shared_ptr<InfinityBoard> board = make_shared<InfinityBoard>();
   shared_ptr<InfinityConsoleUI> ui = make_shared<InfinityConsoleUI>();
   array<shared_ptr<bgf::Player<char>>, 2> players = ui->setup_players();
@@ -41,7 +46,8 @@ void play_inf(){
   game.run();
 }
 
-void play_five(){
+void play_five()
+{
   shared_ptr<FiveBoard> board = make_shared<FiveBoard>();
   shared_ptr<FiveConsoleUI> ui = make_shared<FiveConsoleUI>();
   array<shared_ptr<bgf::Player<char>>, 2> players = ui->setup_players();
@@ -50,7 +56,8 @@ void play_five(){
   game.run();
 }
 
-void play_word(){
+void play_word()
+{
   shared_ptr<WordBoard> board = make_shared<WordBoard>();
   shared_ptr<WordConsoleUI> ui = make_shared<WordConsoleUI>();
   array<shared_ptr<bgf::Player<char>>, 2> players = ui->setup_players();
@@ -59,7 +66,8 @@ void play_word(){
   game.run();
 }
 
-void play_four(){
+void play_four()
+{
   shared_ptr<FourInARowBoard> board = make_shared<FourInARowBoard>();
   shared_ptr<FourInARowConsoleUI> ui = make_shared<FourInARowConsoleUI>();
   array<shared_ptr<bgf::Player<char>>, 2> players = ui->setup_players();
@@ -68,7 +76,8 @@ void play_four(){
   game.run();
 }
 
-void play_sus(){
+void play_sus()
+{
   shared_ptr<SUSBoard> board = make_shared<SUSBoard>();
   shared_ptr<SUSConsoleUI> ui = make_shared<SUSConsoleUI>();
   array<shared_ptr<bgf::Player<char>>, 2> players = ui->setup_players();
@@ -77,7 +86,8 @@ void play_sus(){
   game.run();
 }
 
-void play_seven(){
+void play_seven()
+{
   shared_ptr<FourBoard> board = make_shared<FourBoard>();
   shared_ptr<FourBoardUI> ui = make_shared<FourBoardUI>();
   array<shared_ptr<bgf::Player<char>>, 2> players = ui->setup_players();
@@ -86,16 +96,39 @@ void play_seven(){
   game.run();
 }
 
+void play_misere()
+{
+  auto board = make_shared<MisereBoard>();
+  auto ui = make_shared<MisereConsoleUI>();
+  auto players = ui->setup_players();
 
-int main() {
-  while (true) {
-     std::cout << "\n==============================\n"
+  bgf::GameEngine<char> game(board, players, ui);
+  game.run();
+}
+
+void play_diamond()
+{
+  auto board = make_shared<DiamondBoard>();
+  auto ui = make_shared<DiamondConsoleUI>();
+  auto players = ui->setup_players();
+
+  bgf::GameEngine<char> game(board, players, ui);
+  game.run();
+}
+
+int main()
+{
+  while (true)
+  {
+    std::cout << "\n==============================\n"
               << "   FCAI Board Games Menu\n"
               << "==============================\n"
               << "1. SUS\n"
               << "2. Four in a Row\n"
               << "3. 5 x 5 Tic-Tac-Toe\n"
               << "4. Word Tic-Tac-Toe\n"
+              << "5. Misere Tic-Tac-Toe\n"
+              << "6. Diamond Tic-Tac-Toe\n"
               << "7. 4 x 4 Tic-Tac-Toe\n"
               << "8. Pyramid Tic-Tac-Toe\n"
               << "9. Numerical Tic-Tac-Toe\n"
@@ -105,8 +138,10 @@ int main() {
               << "Choose a game: ";
 
     int choice;
-    if (!(std::cin >> choice)) {
-      if(std::cin.eof()) break;
+    if (!(std::cin >> choice))
+    {
+      if (std::cin.eof())
+        break;
       std::cin.clear();
       std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
       continue;
@@ -115,7 +150,8 @@ int main() {
     if (choice == 0)
       break;
 
-    switch (choice) {
+    switch (choice)
+    {
     case 1:
       play_sus();
       break;
@@ -127,6 +163,13 @@ int main() {
       break;
     case 4:
       play_word();
+      break;
+    case 5:
+      play_misere();
+      break;
+
+    case 6:
+      play_diamond();
       break;
     case 7:
       play_seven();
