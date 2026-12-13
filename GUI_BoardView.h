@@ -45,19 +45,26 @@ public:
 
     // Start a Four-in-a-row drop animation (col, landed row).
     void startDropAnim(int col, int landedRow, char sym);
+    // Invalid-move shake.
+    void startShake();
+    // Game-over board flash.
+    void startFlash();
 
     // Paint the board (+ picker overlays) into mem.
     void paint(HDC mem);
 
     bool onLButtonDown(int x, int y);
     void onMouseMove(int x, int y);
-    // ~16 ms tick. Returns true while animating.
+    // ~16 ms tick. Returns true while any animation is running.
     bool tick();
 
     int boardWidth() const { return boardW_; }
     int boardHeight() const { return boardH_; }
     bool animating() const {
-        return dropAnim_.active || dropAnim_.pct < 100 || inputPhase_ != InputPhase::IDLE;
+        return dropAnim_.active || dropAnim_.pct < 100 ||
+               inputPhase_ != InputPhase::IDLE ||
+               hoverFade_ < 100 || popAnim_ < 100 ||
+               shakeActive_ || flashActive_;
     }
 
 private:
@@ -85,12 +92,25 @@ private:
     std::vector<std::pair<int,int>> legalTargets_;
     DropAnim dropAnim_;
 
+    // Animation state (all 0..100 progress).
+    int hoverR_ = -1;
+    int hoverC_ = -1;
+    int hoverFade_ = 100;
+    int popAnim_ = 100;
+    bool shakeActive_ = false;
+    int shakePct_ = 0;
+    bool flashActive_ = false;
+    int flashPct_ = 0;
+
     bool cellRect(int r, int c, RECT& out) const;
     bool hitTest(int x, int y, int& r, int& c) const;
     bool isPlayable(int r, int c) const;
     bool cellChanged(int r, int c) const;
     bool isOwnPiece(int r, int c) const;
     COLORREF cellBg(int r, int c) const;
+    COLORREF blendColor(COLORREF a, COLORREF b, int pct) const;
+    int shakeOffsetX() const;
+    COLORREF flashBorder() const;
 
     void drawPanel(HDC mem) const;
     void drawCell(HDC mem, int r, int c) const;
