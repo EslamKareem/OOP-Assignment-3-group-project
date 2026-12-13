@@ -93,6 +93,11 @@ LRESULT GUIApp::onCreate(HWND hwnd, LPCREATESTRUCTA cs) {
     return 0;
 }
 
+LRESULT GUIApp::onPaint(HWND hwnd) {
+    paintDoubleBuffered(hwnd);
+    return 0;
+}
+
 LRESULT GUIApp::onDestroy() {
     destroyFonts();
     PostQuitMessage(0);
