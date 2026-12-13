@@ -20,5 +20,3 @@ board_games_gui.exe
 Thumbs.db
 # Agents.md build command
 Agents.md
-#git ignore for build artifacts
-.gitignore
