@@ -830,6 +830,30 @@ static void OnAiTimer(HWND hwnd) {
                     } else {
                         SetTimer(hwnd, AI_TIMER_ID, 40, nullptr);
                     }
+                } else {
+                    KillTimer(hwnd, AI_TIMER_ID);
+                }
+            } else {
+                // Smart AI failed to produce a move — fall back to Random AI so the game never stalls.
+                bool ok = s->engine->step_ai();
+                if (ok) {
+                    s->boardView.setBoard(s->engine->get_board().get_display_matrix());
+                    s->boardView.setCurrentSymbol(s->engine->get_current_player().get_symbol());
+                    s->boardView.setAvailableNumbers(s->curDesc->availableNumbers(s->engine->get_board(), s->engine->get_current_player().get_symbol()));
+                    s->aiTurnIndex = 1 - s->aiTurnIndex;
+                    if (s->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
+                        s->statusText = s->engine->get_status_message();
+                        if (!s->gameOverShown) {
+                            s->gameOverShown = true;
+                            std::string msg = s->engine->get_status_message();
+                            if (msg.empty()) msg = "Game over.";
+                            MessageBoxA(hwnd, msg.c_str(), "Game Over", MB_OK | MB_ICONINFORMATION);
+                        }
+                    } else {
+                        SetTimer(hwnd, AI_TIMER_ID, 40, nullptr);
+                    }
+                } else {
+                    KillTimer(hwnd, AI_TIMER_ID);
                 }
             }
         } else {
@@ -877,7 +901,12 @@ static void OnAiTimer(HWND hwnd) {
     auto aiPlayer = s->players[s->aiTurnIndex];
     aiPlayer->set_board_ptr(sim.get());
     s->aiThread = std::thread([sim = std::move(sim), aiPlayer, s]() mutable {
-        auto m = aiPlayer->choose_move();
+        std::optional<bgf::Move<char>> m;
+        try {
+            m = aiPlayer->choose_move();
+        } catch (...) {
+            m = std::nullopt;
+        }
         s->aiPendingMove = m;
         aiPlayer->set_board_ptr(&s->engine->get_board());
         s->aiReady.store(true, std::memory_order_release);
