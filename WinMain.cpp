@@ -1037,6 +1037,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         SetWindowLongPtrA(hwnd, GWLP_USERDATA, (LONG_PTR)s);
         BuildGameList(s);
         CreateFonts(s);
+        InitCommonControls();
         s->screen = Screen::Reference;
         SetTimer(hwnd, TICK_TIMER_ID, 16, nullptr);
         return 0;
@@ -1101,22 +1102,26 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         RECT rc; GetClientRect(hwnd, &rc);
         int cx = rc.right - rc.left, cy = rc.bottom - rc.top;
         AppState* s = GetState(hwnd);
-        if (!s || cx <= 0 || cy <= 0) { EndPaint(hwnd, &ps); return 0; }
-        BackBuffer::ensure(s->bb, hdc, cx, cy);
-        FillRect(s->bb.dc, &rc, s->gdi.brushBackground);
+        if (!s || cx <= 0 || cy <= 0 || !hdc) { EndPaint(hwnd, &ps); return 0; }
+
+        // Defensive: ensure GDI brushes exist
+        if (!s->gdi.brushBackground) {
+            // CreateFonts may not have run yet; fall back to stock brush
+            FillRect(hdc, &rc, (HBRUSH)GetStockObject(BLACK_BRUSH));
+        } else {
+            FillRect(hdc, &rc, s->gdi.brushBackground);
+        }
+
         RECT sidebar{ 0, 0, SIDEBAR_W, cy };
-        DrawSidebar(s, s->bb.dc, sidebar);
+        DrawSidebar(s, hdc, sidebar);
         RECT header{ SIDEBAR_W, 0, rc.right, HEADER_H };
-        DrawHeader(s, s->bb.dc, header);
+        DrawHeader(s, hdc, header);
         RECT mainView{ SIDEBAR_W, HEADER_H, rc.right, rc.bottom };
         switch (s->screen) {
-        case Screen::Reference: DrawReference(s, s->bb.dc, mainView); break;
-        case Screen::Play: DrawPlay(s, s->bb.dc, mainView); break;
-        case Screen::Settings: DrawSettings(s, s->bb.dc, mainView); break;
+        case Screen::Reference: DrawReference(s, hdc, mainView); break;
+        case Screen::Play: DrawPlay(s, hdc, mainView); break;
+        case Screen::Settings: DrawSettings(s, hdc, mainView); break;
         }
-        BitBlt(hdc, ps.rcPaint.left, ps.rcPaint.top,
-               ps.rcPaint.right - ps.rcPaint.left, ps.rcPaint.bottom - ps.rcPaint.top,
-               s->bb.dc, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
         EndPaint(hwnd, &ps);
         return 0;
     }
