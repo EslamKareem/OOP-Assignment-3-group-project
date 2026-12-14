@@ -280,7 +280,7 @@ static void DrawPlayerChips(HDC mem, RECT r, const GameDescriptor& d, CachedGDI&
         SetBkMode(mem, TRANSPARENT);
         SetTextColor(mem, C_BACKGROUND);
         HFONT f = g.getFont(std::max(8, chipH - 4));
-        HFONT of = (HFINT)SelectObject(mem, f);
+        HFONT of = (HFONT)SelectObject(mem, f);
         wchar_t ch[2] = { (wchar_t)syms[i], 0 };
         DrawTextW(mem, ch, 1, &chip, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         SelectObject(mem, of);
