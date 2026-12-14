@@ -280,7 +280,7 @@ static void DrawPlayerChips(HDC mem, RECT r, const GameDescriptor& d, CachedGDI&
         SetBkMode(mem, TRANSPARENT);
         SetTextColor(mem, C_BACKGROUND);
         HFONT f = g.getFont(std::max(8, chipH - 4));
-        HFONT of = (HFONT)SelectObject(mem, f);
+        HFONT of = (HFINT)SelectObject(mem, f);
         wchar_t ch[2] = { (wchar_t)syms[i], 0 };
         DrawTextW(mem, ch, 1, &chip, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         SelectObject(mem, of);
@@ -1101,10 +1101,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         RECT rc; GetClientRect(hwnd, &rc);
         int cx = rc.right - rc.left, cy = rc.bottom - rc.top;
         AppState* s = GetState(hwnd);
-        if (!s) { EndPaint(hwnd, &ps); return 0; }
+        if (!s || cx <= 0 || cy <= 0) { EndPaint(hwnd, &ps); return 0; }
         BackBuffer::ensure(s->bb, hdc, cx, cy);
-        auto t0 = std::chrono::high_resolution_clock::now();
-        FillRectColor(s->bb.dc, &rc, C_BACKGROUND);
+        FillRect(s->bb.dc, &rc, s->gdi.brushBackground);
         RECT sidebar{ 0, 0, SIDEBAR_W, cy };
         DrawSidebar(s, s->bb.dc, sidebar);
         RECT header{ SIDEBAR_W, 0, rc.right, HEADER_H };
@@ -1115,8 +1114,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case Screen::Play: DrawPlay(s, s->bb.dc, mainView); break;
         case Screen::Settings: DrawSettings(s, s->bb.dc, mainView); break;
         }
-        auto t1 = std::chrono::high_resolution_clock::now();
-        s->lastPaintMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
         BitBlt(hdc, ps.rcPaint.left, ps.rcPaint.top,
                ps.rcPaint.right - ps.rcPaint.left, ps.rcPaint.bottom - ps.rcPaint.top,
                s->bb.dc, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
