@@ -21,3 +21,6 @@ Thumbs.db
 
 # Windows runtime DLL needed for Wine testing
 libwinpthread-1.dll
+
+AGENTS.md
+GUI_PLAN.md
