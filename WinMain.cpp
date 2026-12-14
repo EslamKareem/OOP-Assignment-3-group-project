@@ -87,6 +87,8 @@ struct AppState {
     HFONT fontSmall = nullptr;
     std::string p1Name = "Player 1";
     std::string p2Name = "Player 2";
+    int p1Score = 0;
+    int p2Score = 0;
     int p1Type = 0;
     int p2Type = 0;
     int hoverRow = -1;
@@ -95,7 +97,6 @@ struct AppState {
     std::string statusText;
     bool statusRed = false;
     bool gameOverShown = false;
-    int aiTurnIndex = 0;
     bool aiThinking = false;
     std::atomic<bool> aiReady{false};
     std::optional<bgf::Move<char>> aiPendingMove;
@@ -151,6 +152,13 @@ static bgf::PlayerType ToPlayerType(int t) {
     if (t == 0) return bgf::PlayerType::HUMAN;
     if (t == 1) return bgf::PlayerType::RANDOM;
     return bgf::PlayerType::AI;
+}
+
+// Engine exposes current_turn privately; derive index from current symbol vs
+// symbols()[0]. After submit_move with WIN/LOSE the turn does NOT switch, so
+// current player == winner (WIN) or loser (LOSE).
+static int CurPlayerIndex(const bgf::GameEngine<char>& e, const std::array<char,2>& syms) {
+    return (e.get_current_player().get_symbol() == syms[0]) ? 0 : 1;
 }
 
 static void CreateFonts(AppState* s) {
@@ -332,7 +340,10 @@ static void DrawSidebar(AppState* s, HDC mem, RECT r) {
 }
 
 static void DrawPlayerBlock(AppState* s, HDC mem, int x, int y, const wchar_t* name, char sym, COLORREF pcolor, int type, int baseAction) {
-    DrawTextW2(mem, name, { x, y, x + 200, y + 22 }, s->fontNormal, C_TEXT, DT_LEFT | DT_SINGLELINE);
+    std::wstring scoreName = name;
+    int score = (sym == s->curDesc->symbols()[0]) ? s->p1Score : s->p2Score;
+    scoreName += L" (" + std::to_wstring(score) + L")";
+    DrawTextW2(mem, scoreName, { x, y, x + 200, y + 22 }, s->fontNormal, C_TEXT, DT_LEFT | DT_SINGLELINE);
     int chip = 20;
     RECT cr{ x + 210, y, x + 210 + chip, y + chip };
     FillRounded(mem, cr, pcolor, 4);
@@ -556,14 +567,10 @@ static void DrawSettings(AppState* s, HDC mem, RECT r) {
 }
 
 static void StartGame(HWND hwnd, size_t index);
+static void SelectGame(HWND hwnd, size_t idx);
 
 static void SelectGame(HWND hwnd, size_t idx) {
-    AppState* s = GetState(hwnd);
-    if (!s || idx >= s->games.size()) return;
-    s->selectedGame = idx;
-    s->curDesc = s->games[idx];
-    if (s->screen == Screen::Play) StartGame(hwnd, idx);
-    invalidateWhole(hwnd);
+    StartGame(hwnd, idx);
 }
 
 static void StartGame(HWND hwnd, size_t index) {
@@ -575,9 +582,6 @@ static void StartGame(HWND hwnd, size_t index) {
     auto syms = desc->symbols();
     auto board = desc->makeBoard();
 
-    s->p1Name = "Player 1";
-    s->p2Name = "Player 2";
-
     bgf::PlayerType t1 = ToPlayerType(s->p1Type);
     bgf::PlayerType t2 = ToPlayerType(s->p2Type);
     auto p1 = desc->makePlayer(s->p1Name, syms[0], t1);
@@ -587,7 +591,6 @@ static void StartGame(HWND hwnd, size_t index) {
 
     s->engine = std::make_unique<bgf::GameEngine<char>>( board, std::array<std::shared_ptr<bgf::Player<char>>, 2>{ p1, p2 }, nullptr);
     s->gameOverShown = false;
-    s->aiTurnIndex = 0;
     s->statusText = "";
     s->statusRed = false;
 
@@ -625,6 +628,13 @@ static void StartGame(HWND hwnd, size_t index) {
                 st->statusText = "";
                 if (st->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
                     st->statusText = st->engine->get_status_message();
+                    int cur = CurPlayerIndex(*st->engine, st->curDesc->symbols());
+                    if (st->engine->get_status() == bgf::GameStatus::WIN) {
+                        if (cur == 0) st->p1Score++; else st->p2Score++;
+                    } else if (st->engine->get_status() == bgf::GameStatus::LOSE) {
+                        int opp = 1 - cur;
+                        if (opp == 0) st->p1Score++; else st->p2Score++;
+                    }
                     if (!st->gameOverShown) {
                         st->gameOverShown = true;
                         std::string m = st->engine->get_status_message();
@@ -673,6 +683,13 @@ static void StartGame(HWND hwnd, size_t index) {
                 }
                 if (st->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
                     st->statusText = st->engine->get_status_message();
+                    int cur = CurPlayerIndex(*st->engine, st->curDesc->symbols());
+                    if (st->engine->get_status() == bgf::GameStatus::WIN) {
+                        if (cur == 0) st->p1Score++; else st->p2Score++;
+                    } else if (st->engine->get_status() == bgf::GameStatus::LOSE) {
+                        int opp = 1 - cur;
+                        if (opp == 0) st->p1Score++; else st->p2Score++;
+                    }
                     if (!st->gameOverShown) {
                         st->gameOverShown = true;
                         std::string m = st->engine->get_status_message();
@@ -704,6 +721,13 @@ static void StartGame(HWND hwnd, size_t index) {
                 st->statusText = "";
                 if (st->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
                     st->statusText = st->engine->get_status_message();
+                    int cur = CurPlayerIndex(*st->engine, st->curDesc->symbols());
+                    if (st->engine->get_status() == bgf::GameStatus::WIN) {
+                        if (cur == 0) st->p1Score++; else st->p2Score++;
+                    } else if (st->engine->get_status() == bgf::GameStatus::LOSE) {
+                        int opp = 1 - cur;
+                        if (opp == 0) st->p1Score++; else st->p2Score++;
+                    }
                     if (!st->gameOverShown) {
                         st->gameOverShown = true;
                         std::string m = st->engine->get_status_message();
@@ -733,6 +757,13 @@ static void StartGame(HWND hwnd, size_t index) {
                 st->statusText = "";
                 if (st->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
                     st->statusText = st->engine->get_status_message();
+                    int cur = CurPlayerIndex(*st->engine, st->curDesc->symbols());
+                    if (st->engine->get_status() == bgf::GameStatus::WIN) {
+                        if (cur == 0) st->p1Score++; else st->p2Score++;
+                    } else if (st->engine->get_status() == bgf::GameStatus::LOSE) {
+                        int opp = 1 - cur;
+                        if (opp == 0) st->p1Score++; else st->p2Score++;
+                    }
                     if (!st->gameOverShown) {
                         st->gameOverShown = true;
                         std::string m = st->engine->get_status_message();
@@ -763,6 +794,13 @@ static void StartGame(HWND hwnd, size_t index) {
                 st->statusText = "";
                 if (st->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
                     st->statusText = st->engine->get_status_message();
+                    int cur = CurPlayerIndex(*st->engine, st->curDesc->symbols());
+                    if (st->engine->get_status() == bgf::GameStatus::WIN) {
+                        if (cur == 0) st->p1Score++; else st->p2Score++;
+                    } else if (st->engine->get_status() == bgf::GameStatus::LOSE) {
+                        int opp = 1 - cur;
+                        if (opp == 0) st->p1Score++; else st->p2Score++;
+                    }
                     if (!st->gameOverShown) {
                         st->gameOverShown = true;
                         std::string m = st->engine->get_status_message();
@@ -792,6 +830,10 @@ static void StartGame(HWND hwnd, size_t index) {
         }
     });
     s->screen = Screen::Play;
+    // Auto-play: if opening player is AI/Random, start the AI timer.
+    if (s->engine->get_current_player().get_type() != bgf::PlayerType::HUMAN) {
+        SetTimer(hwnd, AI_TIMER_ID, 700, nullptr);
+    }
     invalidateWhole(hwnd);
 }
 
@@ -818,9 +860,15 @@ static void OnAiTimer(HWND hwnd) {
                     s->boardView.setBoard(s->engine->get_board().get_display_matrix());
                     s->boardView.setCurrentSymbol(s->engine->get_current_player().get_symbol());
                     s->boardView.setAvailableNumbers(s->curDesc->availableNumbers(s->engine->get_board(), s->engine->get_current_player().get_symbol()));
-                    s->aiTurnIndex = 1 - s->aiTurnIndex;
                     if (s->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
                         s->statusText = s->engine->get_status_message();
+                        int curTurn = CurPlayerIndex(*s->engine, s->curDesc->symbols());
+                        if (s->engine->get_status() == bgf::GameStatus::WIN) {
+                            if (curTurn == 0) s->p1Score++; else s->p2Score++;
+                        } else if (s->engine->get_status() == bgf::GameStatus::LOSE) {
+                            int opp = 1 - curTurn;
+                            if (opp == 0) s->p1Score++; else s->p2Score++;
+                        }
                         if (!s->gameOverShown) {
                             s->gameOverShown = true;
                             std::string msg = s->engine->get_status_message();
@@ -840,9 +888,15 @@ static void OnAiTimer(HWND hwnd) {
                     s->boardView.setBoard(s->engine->get_board().get_display_matrix());
                     s->boardView.setCurrentSymbol(s->engine->get_current_player().get_symbol());
                     s->boardView.setAvailableNumbers(s->curDesc->availableNumbers(s->engine->get_board(), s->engine->get_current_player().get_symbol()));
-                    s->aiTurnIndex = 1 - s->aiTurnIndex;
                     if (s->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
                         s->statusText = s->engine->get_status_message();
+                        int curTurn = CurPlayerIndex(*s->engine, s->curDesc->symbols());
+                        if (s->engine->get_status() == bgf::GameStatus::WIN) {
+                            if (curTurn == 0) s->p1Score++; else s->p2Score++;
+                        } else if (s->engine->get_status() == bgf::GameStatus::LOSE) {
+                            int opp = 1 - curTurn;
+                            if (opp == 0) s->p1Score++; else s->p2Score++;
+                        }
                         if (!s->gameOverShown) {
                             s->gameOverShown = true;
                             std::string msg = s->engine->get_status_message();
@@ -875,9 +929,15 @@ static void OnAiTimer(HWND hwnd) {
             s->boardView.setBoard(s->engine->get_board().get_display_matrix());
             s->boardView.setCurrentSymbol(s->engine->get_current_player().get_symbol());
             s->boardView.setAvailableNumbers(s->curDesc->availableNumbers(s->engine->get_board(), s->engine->get_current_player().get_symbol()));
-            s->aiTurnIndex = 1 - s->aiTurnIndex;
             if (s->engine->get_status() != bgf::GameStatus::IN_PROGRESS) {
                 s->statusText = s->engine->get_status_message();
+                int curTurn = CurPlayerIndex(*s->engine, s->curDesc->symbols());
+                if (s->engine->get_status() == bgf::GameStatus::WIN) {
+                    if (curTurn == 0) s->p1Score++; else s->p2Score++;
+                } else if (s->engine->get_status() == bgf::GameStatus::LOSE) {
+                    int opp = 1 - curTurn;
+                    if (opp == 0) s->p1Score++; else s->p2Score++;
+                }
                 if (!s->gameOverShown) {
                     s->gameOverShown = true;
                     std::string msg = s->engine->get_status_message();
@@ -898,7 +958,7 @@ static void OnAiTimer(HWND hwnd) {
     s->aiThinking = true;
     s->aiReady = false;
     auto sim = s->engine->get_board().clone();
-    auto aiPlayer = s->players[s->aiTurnIndex];
+    auto aiPlayer = s->players[CurPlayerIndex(*s->engine, s->curDesc->symbols())];
     aiPlayer->set_board_ptr(sim.get());
     s->aiThread = std::thread([sim = std::move(sim), aiPlayer, s]() mutable {
         std::optional<bgf::Move<char>> m;
@@ -918,7 +978,9 @@ static void HandleAction(HWND hwnd, int action) {
     AppState* s = GetState(hwnd);
     if (!s) return;
     switch (action) {
-    case ACT_RESTART: StartGame(hwnd, s->selectedGame); break;
+    case ACT_RESTART:
+        StartGame(hwnd, s->selectedGame);
+        break;
     case ACT_BACK:
         s->screen = Screen::Reference;
         invalidateWhole(hwnd);
@@ -927,9 +989,19 @@ static void HandleAction(HWND hwnd, int action) {
         s->screen = Screen::Settings;
         invalidateWhole(hwnd);
         break;
-    case ACT_NEW_GAME: StartGame(hwnd, s->selectedGame); break;
-    case ACT_RESET: StartGame(hwnd, s->selectedGame); break;
-    case ACT_CONTINUE: StartGame(hwnd, s->selectedGame); break;
+    case ACT_NEW_GAME:
+        s->p1Score = 0;
+        s->p2Score = 0;
+        StartGame(hwnd, s->selectedGame);
+        break;
+    case ACT_RESET:
+        s->p1Score = 0;
+        s->p2Score = 0;
+        StartGame(hwnd, s->selectedGame);
+        break;
+    case ACT_CONTINUE:
+        StartGame(hwnd, s->selectedGame);
+        break;
     case ACT_RULES:
         if (s->curDesc) {
             std::string r = s->curDesc->rulesText();
