@@ -913,6 +913,7 @@ static void OnAiTimer(HWND hwnd) {
         } else {
             invalidateWhole(hwnd);
         }
+        invalidateWhole(hwnd);   // FIX: repaint after the Smart AI's move was applied
         return;
     }
 
@@ -971,6 +972,7 @@ static void OnAiTimer(HWND hwnd) {
         aiPlayer->set_board_ptr(&s->engine->get_board());
         s->aiReady.store(true, std::memory_order_release);
     });
+    SetTimer(hwnd, AI_TIMER_ID, 40, nullptr);   // FIX: poll for the result every 40 ms (was 700 ms)
     invalidateWhole(hwnd);
 }
 
