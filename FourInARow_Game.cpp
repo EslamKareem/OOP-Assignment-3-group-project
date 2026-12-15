@@ -257,8 +257,7 @@ optional<bgf::Move<char>> FourInARowMinimaxPlayer::choose_move() {
 }
 // it's 8:00 am and i didn`t sleep yet, you have to know that i hate this game
 // and coding and everything related to it, so please don`t ask me to explain
-// this code, i will not do it, at the beging of the day it was me and allah
-// knew what is it but now only Allah know because am more than fuzzing drunk 🫠
+// this code, i will not do it, i didn't sleep for more than 36 hours 🫠
 FourInARowConsoleUI::FourInARowConsoleUI() : bgf::ConsoleUI<char>(3) {}
 
 std::array<std::shared_ptr<bgf::Player<char>>, 2>
