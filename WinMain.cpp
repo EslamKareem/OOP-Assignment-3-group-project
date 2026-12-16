@@ -232,6 +232,7 @@ static void DrawButton(AppState* s, HDC mem, const RECT& r, const std::wstring& 
 // Mini board glyph drawn from the game's real initial display matrix.
 static void DrawBoardGlyph(HDC mem, RECT r, const GameDescriptor& d, CachedGDI& g) {
     auto board = d.makeBoard();
+    if (!board) return;
     auto matrix = board->get_display_matrix();
     auto syms = d.symbols();
     int rows = d.rows(), cols = d.columns();
@@ -251,7 +252,7 @@ static void DrawBoardGlyph(HDC mem, RECT r, const GameDescriptor& d, CachedGDI& 
             SelectObject(mem, GetStockObject(NULL_BRUSH));
             Rectangle(mem, cr.left, cr.top, cr.right, cr.bottom);
             SelectObject(mem, old);
-            char sym = matrix[rr][cc];
+            char sym = (rr < (int)matrix.size() && cc < (int)matrix[rr].size()) ? matrix[rr][cc] : 32;
             if (sym != 32) {
                 COLORREF col = (sym == syms[0]) ? C_PLAYER1 : C_PLAYER2;
                 int pad = cell / 5;
@@ -341,7 +342,7 @@ static void DrawSidebar(AppState* s, HDC mem, RECT r) {
 
 static void DrawPlayerBlock(AppState* s, HDC mem, int x, int y, const wchar_t* name, char sym, COLORREF pcolor, int type, int baseAction) {
     std::wstring scoreName = name;
-    int score = (sym == s->curDesc->symbols()[0]) ? s->p1Score : s->p2Score;
+    int score = s->curDesc ? ((sym == s->curDesc->symbols()[0]) ? s->p1Score : s->p2Score) : 0;
     scoreName += L" (" + std::to_wstring(score) + L")";
     DrawTextW2(mem, scoreName, { x, y, x + 200, y + 22 }, s->fontNormal, C_TEXT, DT_LEFT | DT_SINGLELINE);
     int chip = 20;
@@ -487,7 +488,7 @@ static void DrawPlay(AppState* s, HDC mem, RECT r) {
     } else if (s->engine) {
         auto& cp = s->engine->get_current_player();
         st = L"Turn: " + S(cp.get_name()) + L" (" + std::wstring(1, cp.get_symbol()) + L")";
-        stCol = (cp.get_symbol() == s->curDesc->symbols()[0]) ? C_PLAYER1 : C_PLAYER2;
+        stCol = (s->curDesc && cp.get_symbol() == s->curDesc->symbols()[0]) ? C_PLAYER1 : C_PLAYER2;
     }
     DrawTextW2(mem, st, status, s->fontBig, stCol, DT_LEFT | DT_SINGLELINE);
 
@@ -496,7 +497,7 @@ static void DrawPlay(AppState* s, HDC mem, RECT r) {
     int cardY = status.bottom + 8;
     RECT c1{ r.left + pad, cardY, r.left + pad + cardW, cardY + hudH - 40 };
     RECT c2{ c1.right + 16, cardY, c1.right + 16 + cardW, cardY + hudH - 40 };
-    if (s->engine && s->players[0] && s->players[1]) {
+    if (s->engine && s->curDesc && s->players[0] && s->players[1]) {
         auto typeStr = [](bgf::PlayerType t) -> std::string {
             if (t == bgf::PlayerType::HUMAN) return "Human";
             if (t == bgf::PlayerType::RANDOM) return "Random";
