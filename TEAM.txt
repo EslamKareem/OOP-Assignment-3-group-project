@@ -19,5 +19,5 @@ ID:           20253019
 FILES:        4x4 Tic-Tac-Toe,Pyramid Tic-Tac-Toe,group games,uml design
 
 GITHUB:        https://github.com/EslamKareem/OOP-Assignment-3-group-project.git    
-VIDEO_GUI:     Will be added when done
+VIDEO_GUI:     https://youtu.be/qKfk_-IwWcY
 report doc:    https://docs.google.com/document/d/17_iEt9kfqANfBt8_FbHbiGIh-BKjIQQOcFXuG7mZCrw/edit?usp=sharing
