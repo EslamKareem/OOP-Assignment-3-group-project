@@ -5,12 +5,11 @@ ZIP_FILE:      A3_S33_34_Part2_Mahetab_20250814_20250854_20250919_20253019.zip
 
 NAME:         Islam Karim Shawky
 ID:           20250814
-FILES:        SUS,Four-in-a-row,group games,main.cpp,GUI
+FILES:        SUS,Four-in-a-row,group games,main.cpp,GUI,uml design fixing
 
 NAME:         Omar Yaser Sherif
 ID:           20250854
-FILES:        5x5 Tic-Tac-Toe,Word Tic-Tac-Toe,group games,main.cpp,Smart AI
-
+FILES:        5x5 Tic-Tac-Toe,Word Tic-Tac-Toe,group games,main.cpp,Smart AI,uml design
 NAME:         Yousef Ahmed Mohamed
 ID:           20250919
 FILES:        Misère Tic-Tac-Toe,Diamond Tic-Tac-Toe,group games,framework
