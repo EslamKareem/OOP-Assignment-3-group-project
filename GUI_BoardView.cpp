@@ -137,7 +137,10 @@ void BoardView::paint(HDC mem) {
 
     drawDropMark(mem);
 
-    if (inputPhase_ != InputPhase::IDLE) drawPicker(mem);
+    // NumberPick shows the number chip strip even in IDLE (player picks a
+    // number first). LetterPick shows it only after a cell is selected.
+    if (desc_->moveMode() == MoveMode::NumberPick || inputPhase_ != InputPhase::IDLE)
+        drawPicker(mem);
 }
 
 void BoardView::finishDrop() {
