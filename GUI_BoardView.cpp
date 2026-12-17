@@ -269,9 +269,23 @@ void BoardView::drawPicker(HDC mem) {
     MoveMode mm = desc_->moveMode();
     if (mm != MoveMode::LetterPick && mm != MoveMode::NumberPick) return;
 
-    int stripH = cellSize_ + 12;
-    int y0 = rect_.bottom - stripH;
-    if (y0 < rect_.top + boardH_ + 4) y0 = rect_.top + boardH_ + 4;
+    // Smaller chips so they stay fully visible below the cells.
+    int chip = std::max(20, cellSize_ * 3 / 5);
+    int stripH = chip + 12;
+    int gap = 6;
+
+    int count = 0;
+    if (mm == MoveMode::LetterPick) count = 26;
+    else count = (int)availNums_.size();
+    if (count == 0) return;
+
+    int totalW = count * (chip + gap) - gap;
+    int x0 = rect_.left + (rect_.right - rect_.left - totalW) / 2;
+    if (x0 < rect_.left) x0 = rect_.left;
+
+    // Sit just below the last row of cells, inside rect_.
+    int y0 = originY_ + boardH_ + 10;
+    if (y0 + stripH > rect_.bottom - 6) y0 = rect_.bottom - stripH - 6;
     RECT strip{ rect_.left, y0, rect_.right, y0 + stripH };
     FillRect(mem, &strip, gdi_->brushPanel);
     HPEN p = (HPEN)SelectObject(mem, gdi_->penBorder);
@@ -279,35 +293,26 @@ void BoardView::drawPicker(HDC mem) {
     RoundRect(mem, strip.left, strip.top, strip.right, strip.bottom, 6, 6);
     SelectObject(mem, p);
 
-    int count = 0;
-    if (mm == MoveMode::LetterPick) count = 26;
-    else count = (int)availNums_.size();
-    if (count == 0) return;
-    int gap = 8;
-    int totalW = count * (cellSize_ + gap) - gap;
-    int x0 = rect_.left + (rect_.right - rect_.left - totalW) / 2;
-    if (x0 < rect_.left) x0 = rect_.left;
-
     for (int i = 0; i < count; ++i) {
         char ch;
         if (mm == MoveMode::LetterPick) ch = (char)(65 + i);
         else ch = (char)(48 + availNums_[i]);
-        RECT chip{ x0 + i * (cellSize_ + gap), y0 + 6,
-                    x0 + i * (cellSize_ + gap) + cellSize_, y0 + 6 + cellSize_ };
+        RECT chipR{ x0 + i * (chip + gap), y0 + 6,
+                    x0 + i * (chip + gap) + chip, y0 + 6 + chip };
         bool highlighted = (mm == MoveMode::NumberPick && pendNum_ == availNums_[i]);
         HBRUSH cb = highlighted ? gdi_->brushCellGold : gdi_->brushCell;
-        FillRect(mem, &chip, cb);
+        FillRect(mem, &chipR, cb);
         HPEN cp = (HPEN)SelectObject(mem, gdi_->penBorder);
         SelectObject(mem, GetStockObject(NULL_BRUSH));
-        RoundRect(mem, chip.left, chip.top, chip.right, chip.bottom, 4, 4);
+        RoundRect(mem, chipR.left, chipR.top, chipR.right, chipR.bottom, 4, 4);
         SelectObject(mem, cp);
 
-        HFONT font = gdi_->getFont(cellSize_ * 2 / 3);
+        HFONT font = gdi_->getFont(chip * 2 / 3);
         HFONT of = (HFONT)SelectObject(mem, font);
         SetBkMode(mem, TRANSPARENT);
         SetTextColor(mem, gui::C_TEXT);
         wchar_t wc[2] = { (wchar_t)ch, 0 };
-        DrawTextW(mem, wc, 1, &chip, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(mem, wc, 1, &chipR, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         SelectObject(mem, of);
     }
 }
@@ -319,19 +324,20 @@ bool BoardView::onLButtonDown(int x, int y) {
     MoveMode mm = desc_->moveMode();
 
     if (mm == MoveMode::NumberPick && inputPhase_ == InputPhase::IDLE) {
-        int stripH = cellSize_ + 12;
-        int y0 = rect_.bottom - stripH;
-        if (y0 < rect_.top + boardH_ + 4) y0 = rect_.top + boardH_ + 4;
+        int chip = std::max(20, cellSize_ * 3 / 5);
+        int stripH = chip + 12;
+        int gap = 6;
         int count = (int)availNums_.size();
         if (count > 0) {
-            int gap = 8;
-            int totalW = count * (cellSize_ + gap) - gap;
+            int totalW = count * (chip + gap) - gap;
             int x0 = rect_.left + (rect_.right - rect_.left - totalW) / 2;
             if (x0 < rect_.left) x0 = rect_.left;
+            int y0 = originY_ + boardH_ + 10;
+            if (y0 + stripH > rect_.bottom - 6) y0 = rect_.bottom - stripH - 6;
             for (int i = 0; i < count; ++i) {
-                RECT chip{ x0 + i * (cellSize_ + gap), y0 + 6,
-                            x0 + i * (cellSize_ + gap) + cellSize_, y0 + 6 + cellSize_ };
-                if (x >= chip.left && x < chip.right && y >= chip.top && y < chip.bottom) {
+                RECT chipR{ x0 + i * (chip + gap), y0 + 6,
+                            x0 + i * (chip + gap) + chip, y0 + 6 + chip };
+                if (x >= chipR.left && x < chipR.right && y >= chipR.top && y < chipR.bottom) {
                     pendNum_ = availNums_[i];
                     inputPhase_ = InputPhase::PICK_CELL;
                     return true;
@@ -349,18 +355,19 @@ bool BoardView::onLButtonDown(int x, int y) {
     }
 
     if (mm == MoveMode::LetterPick && inputPhase_ == InputPhase::PICK_LETTER) {
-        int stripH = cellSize_ + 12;
-        int y0 = rect_.bottom - stripH;
-        if (y0 < rect_.top + boardH_ + 4) y0 = rect_.top + boardH_ + 4;
-        int gap = 8;
+        int chip = std::max(20, cellSize_ * 3 / 5);
+        int stripH = chip + 12;
+        int gap = 6;
         int count = 26;
-        int totalW = count * (cellSize_ + gap) - gap;
+        int totalW = count * (chip + gap) - gap;
         int x0 = rect_.left + (rect_.right - rect_.left - totalW) / 2;
         if (x0 < rect_.left) x0 = rect_.left;
+        int y0 = originY_ + boardH_ + 10;
+        if (y0 + stripH > rect_.bottom - 6) y0 = rect_.bottom - stripH - 6;
         for (int i = 0; i < 26; ++i) {
-            RECT chip{ x0 + i * (cellSize_ + gap), y0 + 6,
-                        x0 + i * (cellSize_ + gap) + cellSize_, y0 + 6 + cellSize_ };
-            if (x >= chip.left && x < chip.right && y >= chip.top && y < chip.bottom) {
+            RECT chipR{ x0 + i * (chip + gap), y0 + 6,
+                        x0 + i * (chip + gap) + chip, y0 + 6 + chip };
+            if (x >= chipR.left && x < chipR.right && y >= chipR.top && y < chipR.bottom) {
                 char letter = (char)(65 + i);
                 if (cb_.onLetterPick) cb_.onLetterPick(pendRow_, pendCol_, letter);
                 resetInput();
